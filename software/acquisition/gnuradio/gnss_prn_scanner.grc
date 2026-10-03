@@ -1,0 +1,1205 @@
+options:
+  parameters:
+    author: amine
+    catch_exceptions: 'True'
+    category: '[GRC Hier Blocks]'
+    cmake_opt: ''
+    comment: ''
+    copyright: ''
+    description: Scanner multi-PRN GPS L1 - detecte les satellites visibles dans ch1.bin
+    gen_cmake: 'On'
+    gen_linking: dynamic
+    generate_options: qt_gui
+    hier_block_src_path: '.:'
+    id: gnss_prn_scanner
+    max_nouts: '0'
+    output_language: python
+    placement: (0,0)
+    qt_qss_theme: ''
+    realtime_scheduling: ''
+    run: 'True'
+    run_command: '{python} -u {filename}'
+    run_options: prompt
+    sizing_mode: fixed
+    thread_safe_setters: ''
+    title: Scanner multi-PRN GPS L1 (Pocket SDR)
+    window_size: (1400,1000)
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [8, 8]
+    rotation: 0
+    state: enabled
+
+blocks:
+- name: avg_len
+  id: variable
+  parameters:
+    comment: Lissage de la force (echantillons a 1 kHz)
+    value: '2000'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [528, 96.0]
+    rotation: 0
+    state: enabled
+- name: capture_file
+  id: variable
+  parameters:
+    comment: ''
+    value: '"/home/amine/Desktop/PocketSDR-master/PocketSDR-master/app/pocket_dump/ch1.bin"'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [488, 24.0]
+    rotation: 0
+    state: enabled
+- name: decim
+  id: variable
+  parameters:
+    comment: 24 -> 4 MHz
+    value: '2'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [288, 48.0]
+    rotation: 0
+    state: enabled
+- name: fs_in
+  id: variable
+  parameters:
+    comment: Fs capture (24 MHz)
+    value: '8000000'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [176, 40.0]
+    rotation: 0
+    state: enabled
+- name: samp_rate
+  id: variable
+  parameters:
+    comment: ''
+    value: fs_in//decim
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [360, 96]
+    rotation: 0
+    state: enabled
+- name: acq_1
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '1'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 460]
+    rotation: 0
+    state: enabled
+- name: acq_2
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '2'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 590]
+    rotation: 0
+    state: enabled
+- name: acq_3
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '3'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 720]
+    rotation: 0
+    state: enabled
+- name: acq_4
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '4'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 850]
+    rotation: 0
+    state: enabled
+- name: acq_5
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '5'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 980]
+    rotation: 0
+    state: enabled
+- name: acq_6
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '6'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 1110]
+    rotation: 0
+    state: enabled
+- name: acq_7
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '7'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 1240]
+    rotation: 0
+    state: enabled
+- name: acq_8
+  id: gnss_acquisition_and_tracking
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    debug_ports: 'True'
+    dll_bw_coarse: '4.0'
+    dll_bw_fine: '2.0'
+    identifier: '8'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: '40.0'
+    pll_bw_fine: '35.0'
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [900, 1370]
+    rotation: 0
+    state: enabled
+- name: blocks_file_source_0
+  id: blocks_file_source
+  parameters:
+    affinity: ''
+    alias: ''
+    begin_tag: pmt.PMT_NIL
+    comment: INT8X2 I/Q int8 entrelace
+    file: capture_file
+    length: '0'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    offset: '0'
+    repeat: 'True'
+    type: byte
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [8, 240]
+    rotation: 0
+    state: enabled
+- name: blocks_interleaved_char_to_complex_0
+  id: blocks_interleaved_char_to_complex
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale_factor: '128.0'
+    vector_input: 'False'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [248, 336.0]
+    rotation: 0
+    state: enabled
+- name: blocks_throttle_0
+  id: blocks_throttle
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    ignoretag: 'True'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    samples_per_second: samp_rate
+    type: complex
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [712, 272.0]
+    rotation: 0
+    state: enabled
+- name: conv_1
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 460]
+    rotation: 0
+    state: enabled
+- name: conv_2
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 590]
+    rotation: 0
+    state: enabled
+- name: conv_3
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 720]
+    rotation: 0
+    state: enabled
+- name: conv_4
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 850]
+    rotation: 0
+    state: enabled
+- name: conv_5
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 980]
+    rotation: 0
+    state: enabled
+- name: conv_6
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1110]
+    rotation: 0
+    state: enabled
+- name: conv_7
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1240]
+    rotation: 0
+    state: enabled
+- name: conv_8
+  id: gnss_type_converter
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    itype: fc64
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    otype: fc32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1370]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_1
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn01.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 520]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_2
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn02.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 650]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_3
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn03.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 780]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_4
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn04.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 910]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_5
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn05.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1040]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_6
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn06.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1170]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_7
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn07.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1300]
+    rotation: 0
+    state: enabled
+- name: doppler_sink_8
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"doppler_prn08.dat"'
+    num_inputs: '1'
+    type: f64
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1140, 1430]
+    rotation: 0
+    state: enabled
+- name: mag_1
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 460]
+    rotation: 0
+    state: enabled
+- name: mag_2
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 590]
+    rotation: 0
+    state: enabled
+- name: mag_3
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 720]
+    rotation: 0
+    state: enabled
+- name: mag_4
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 850]
+    rotation: 0
+    state: enabled
+- name: mag_5
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 980]
+    rotation: 0
+    state: enabled
+- name: mag_6
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 1110]
+    rotation: 0
+    state: enabled
+- name: mag_7
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 1240]
+    rotation: 0
+    state: enabled
+- name: mag_8
+  id: blocks_complex_to_mag_squared
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1340, 1370]
+    rotation: 0
+    state: enabled
+- name: mov_1
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 460]
+    rotation: 0
+    state: enabled
+- name: mov_2
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 590]
+    rotation: 0
+    state: enabled
+- name: mov_3
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 720]
+    rotation: 0
+    state: enabled
+- name: mov_4
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 850]
+    rotation: 0
+    state: enabled
+- name: mov_5
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 980]
+    rotation: 0
+    state: enabled
+- name: mov_6
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 1110]
+    rotation: 0
+    state: enabled
+- name: mov_7
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 1240]
+    rotation: 0
+    state: enabled
+- name: mov_8
+  id: blocks_moving_average_xx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    length: avg_len
+    max_iter: '4000'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    scale: 1.0/avg_len
+    type: float
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1520, 1370]
+    rotation: 0
+    state: enabled
+- name: qtgui_number_sink_0
+  id: qtgui_number_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    autoscale: 'False'
+    avg: '0'
+    color1: ("black", "black")
+    color10: ("black", "black")
+    color2: ("black", "black")
+    color3: ("black", "black")
+    color4: ("black", "black")
+    color5: ("black", "black")
+    color6: ("black", "black")
+    color7: ("black", "black")
+    color8: ("black", "black")
+    color9: ("black", "black")
+    comment: Force d'acquisition par PRN (barres)
+    factor1: '1'
+    factor10: '1'
+    factor2: '1'
+    factor3: '1'
+    factor4: '1'
+    factor5: '1'
+    factor6: '1'
+    factor7: '1'
+    factor8: '1'
+    factor9: '1'
+    graph_type: qtgui.NUM_GRAPH_HORIZ
+    gui_hint: ''
+    label1: PRN01
+    label10: Signal 10
+    label2: PRN02
+    label3: PRN03
+    label4: PRN04
+    label5: PRN05
+    label6: PRN06
+    label7: PRN07
+    label8: PRN08
+    label9: Signal 9
+    max: '1'
+    min: '0'
+    name: '"Force acquisition par PRN"'
+    nconnections: '8'
+    type: float
+    unit1: ''
+    unit10: ''
+    unit2: ''
+    unit3: ''
+    unit4: ''
+    unit5: ''
+    unit6: ''
+    unit7: ''
+    unit8: ''
+    unit9: ''
+    update_time: '0.10'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1032, 40.0]
+    rotation: 0
+    state: enabled
+- name: rational_resampler_xxx_0
+  id: rational_resampler_xxx
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    decim: decim
+    fbw: '0'
+    interp: '1'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    taps: '[]'
+    type: ccc
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [480, 248.0]
+    rotation: 0
+    state: enabled
+- name: strength_sink_1
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn01.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 460]
+    rotation: 0
+    state: enabled
+- name: strength_sink_2
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn02.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 590]
+    rotation: 0
+    state: enabled
+- name: strength_sink_3
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn03.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 720]
+    rotation: 0
+    state: enabled
+- name: strength_sink_4
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn04.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 850]
+    rotation: 0
+    state: enabled
+- name: strength_sink_5
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn05.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 980]
+    rotation: 0
+    state: enabled
+- name: strength_sink_6
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn06.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 1110]
+    rotation: 0
+    state: enabled
+- name: strength_sink_7
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn07.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 1240]
+    rotation: 0
+    state: enabled
+- name: strength_sink_8
+  id: gnss_number_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    delimiter: '"\n"'
+    filename: '"strength_prn08.dat"'
+    num_inputs: '1'
+    type: f32
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [1720, 1370]
+    rotation: 0
+    state: enabled
+
+connections:
+- [acq_1, '0', conv_1, '0']
+- [acq_1, '1', doppler_sink_1, '0']
+- [acq_2, '0', conv_2, '0']
+- [acq_2, '1', doppler_sink_2, '0']
+- [acq_3, '0', conv_3, '0']
+- [acq_3, '1', doppler_sink_3, '0']
+- [acq_4, '0', conv_4, '0']
+- [acq_4, '1', doppler_sink_4, '0']
+- [acq_5, '0', conv_5, '0']
+- [acq_5, '1', doppler_sink_5, '0']
+- [acq_6, '0', conv_6, '0']
+- [acq_6, '1', doppler_sink_6, '0']
+- [acq_7, '0', conv_7, '0']
+- [acq_7, '1', doppler_sink_7, '0']
+- [acq_8, '0', conv_8, '0']
+- [acq_8, '1', doppler_sink_8, '0']
+- [blocks_file_source_0, '0', blocks_interleaved_char_to_complex_0, '0']
+- [blocks_interleaved_char_to_complex_0, '0', rational_resampler_xxx_0, '0']
+- [blocks_throttle_0, '0', acq_1, '0']
+- [blocks_throttle_0, '0', acq_2, '0']
+- [blocks_throttle_0, '0', acq_3, '0']
+- [blocks_throttle_0, '0', acq_4, '0']
+- [blocks_throttle_0, '0', acq_5, '0']
+- [blocks_throttle_0, '0', acq_6, '0']
+- [blocks_throttle_0, '0', acq_7, '0']
+- [blocks_throttle_0, '0', acq_8, '0']
+- [conv_1, '0', mag_1, '0']
+- [conv_2, '0', mag_2, '0']
+- [conv_3, '0', mag_3, '0']
+- [conv_4, '0', mag_4, '0']
+- [conv_5, '0', mag_5, '0']
+- [conv_6, '0', mag_6, '0']
+- [conv_7, '0', mag_7, '0']
+- [conv_8, '0', mag_8, '0']
+- [mag_1, '0', mov_1, '0']
+- [mag_2, '0', mov_2, '0']
+- [mag_3, '0', mov_3, '0']
+- [mag_4, '0', mov_4, '0']
+- [mag_5, '0', mov_5, '0']
+- [mag_6, '0', mov_6, '0']
+- [mag_7, '0', mov_7, '0']
+- [mag_8, '0', mov_8, '0']
+- [mov_1, '0', qtgui_number_sink_0, '0']
+- [mov_1, '0', strength_sink_1, '0']
+- [mov_2, '0', qtgui_number_sink_0, '1']
+- [mov_2, '0', strength_sink_2, '0']
+- [mov_3, '0', qtgui_number_sink_0, '2']
+- [mov_3, '0', strength_sink_3, '0']
+- [mov_4, '0', qtgui_number_sink_0, '3']
+- [mov_4, '0', strength_sink_4, '0']
+- [mov_5, '0', qtgui_number_sink_0, '4']
+- [mov_5, '0', strength_sink_5, '0']
+- [mov_6, '0', qtgui_number_sink_0, '5']
+- [mov_6, '0', strength_sink_6, '0']
+- [mov_7, '0', qtgui_number_sink_0, '6']
+- [mov_7, '0', strength_sink_7, '0']
+- [mov_8, '0', qtgui_number_sink_0, '7']
+- [mov_8, '0', strength_sink_8, '0']
+- [rational_resampler_xxx_0, '0', blocks_throttle_0, '0']
+
+metadata:
+  file_format: 1
+  grc_version: 3.10.9.2

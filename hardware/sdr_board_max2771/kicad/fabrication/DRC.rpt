@@ -1,0 +1,61 @@
+** Drc report for pcb.kicad_pcb **
+** Created on 2026-04-22T15:33:22 **
+** Report includes: Errors, Warnings **
+
+** Found 5 DRC violations **
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(93.4900 mm, 133.8250 mm): Pad A1 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(87.0900 mm, 133.8250 mm): Pad A12 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(87.0900 mm, 133.8250 mm): Pad B1 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(93.4900 mm, 133.8250 mm): Pad B12 [CPAD_2.2MM] of J7 on F.Cu
+[text_height]: Text height out of range (board setup constraints silk text height min height 0.8000 mm; actual 0.7153 mm)
+    Rule: board setup constraints silk text height; warning
+    @(76.2500 mm, 147.9500 mm): Reference field of C27
+
+** Found 0 unconnected pads **
+
+** Found 7 Footprint errors **
+[duplicate_footprints]: Duplicate footprints
+    Local override; warning
+    @(78.3000 mm, 179.1500 mm): Footprint #PAD03
+    @(103.8000 mm, 179.0500 mm): Footprint #PAD03
+[duplicate_footprints]: Duplicate footprints
+    Local override; warning
+    @(77.7000 mm, 129.4500 mm): Footprint #PAD03
+    @(103.8000 mm, 179.0500 mm): Footprint #PAD03
+[duplicate_footprints]: Duplicate footprints
+    Local override; warning
+    @(104.1000 mm, 129.3000 mm): Footprint #PAD03
+    @(103.8000 mm, 179.0500 mm): Footprint #PAD03
+[extra_footprint]: Extra footprint
+    Local override; warning
+    @(103.8000 mm, 179.0500 mm): Footprint #PAD03
+[extra_footprint]: Extra footprint
+    Local override; warning
+    @(78.3000 mm, 179.1500 mm): Footprint #PAD03
+[extra_footprint]: Extra footprint
+    Local override; warning
+    @(77.7000 mm, 129.4500 mm): Footprint #PAD03
+[extra_footprint]: Extra footprint
+    Local override; warning
+    @(104.1000 mm, 129.3000 mm): Footprint #PAD03
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - Footprint component type doesn't match footprint pads
+
+** End of Report **

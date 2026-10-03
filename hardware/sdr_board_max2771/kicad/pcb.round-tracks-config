@@ -1,0 +1,7 @@
+Default	False	2.0	3
+3v3	False	2.0	3
+5v	False	2.0	3
+GND	False	2.0	3
+RF_50	True	2.0	3
+USB_90	False	2.0	3
+False	True	False

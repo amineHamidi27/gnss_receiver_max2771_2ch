@@ -1,0 +1,3 @@
+[submodule "third_party/max2771_fx2lp"]
+	path = third_party/max2771_fx2lp
+	url = https://github.com/jmfriedt/max2771_fx2lp.git

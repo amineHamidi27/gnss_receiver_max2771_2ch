@@ -1,0 +1,12 @@
+# Fins de ligne normalisées
+* text=auto
+*.sh text eol=lf
+*.m  text eol=lf
+*.py text eol=lf
+
+# Fichiers binaires
+*.mat binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.kicad_pcb text

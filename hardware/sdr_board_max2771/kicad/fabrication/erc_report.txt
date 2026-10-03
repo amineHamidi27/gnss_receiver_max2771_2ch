@@ -1,0 +1,228 @@
+ERC report (2026-09-22T14:09:28, Encoding UTF8)
+Report includes: Errors, Warnings, Exclusions
+
+***** Sheet /
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(116.84 mm, 270.51 mm): Horizontal Wire, length 6.35 mm
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(130.81 mm, 270.51 mm): Horizontal Wire, length 5.08 mm
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(153.67 mm, 194.31 mm): Global Label 'CP1OUT'
+    @(176.53 mm, 181.61 mm): Label 'CP1OUT'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(156.21 mm, 307.34 mm): Global Label 'CP2OUT'
+    @(176.53 mm, 298.45 mm): Label 'CP2OUT'
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(181.61 mm, 110.49 mm): Symbol U1 Pin 20 [LNAIN_LO, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(186.69 mm, 227.33 mm): Symbol U2 Pin 19 [LNAIN_HI, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(186.69 mm, 311.15 mm): Vertical Wire, length 5.08 mm
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(196.85 mm, 176.53 mm): Symbol U1 Pin 5 [ADC_CLKIN, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[endpoint_off_grid]: Symbol pin or wire end off connection grid
+    ; warning
+    @(322.326 mm, 193.04 mm): Symbol J6 Pin 1 [P1, Bidirectional, Inverted]
+[endpoint_off_grid]: Symbol pin or wire end off connection grid
+    ; warning
+    @(316.23 mm, 193.04 mm): Horizontal Wire, length 6.096 mm
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(322.326 mm, 193.04 mm): Symbol J6 Pin 1 [P1, Bidirectional, Inverted]
+    @(212.09 mm, 194.31 mm): Symbol #FLG01 Pin 1 [Power output, Line]
+[endpoint_off_grid]: Symbol pin or wire end off connection grid
+    ; warning
+    @(322.326 mm, 198.12 mm): Horizontal Wire, length 6.096 mm
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(330.20 mm, 132.08 mm): Symbol TCXO1 Pin 4 [VDD, Bidirectional, Line]
+    @(212.09 mm, 194.31 mm): Symbol #FLG01 Pin 1 [Power output, Line]
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(330.20 mm, 137.16 mm): Symbol TCXO1 Pin 2 [GND, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(332.74 mm, 167.64 mm): Global Label 'PA7'
+    @(471.17 mm, 241.30 mm): Label 'PA7'
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(350.52 mm, 137.16 mm): Symbol TCXO1 Pin 1 [NC, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[lib_symbol_issues]: Symbol 'USB_C_Receptacle_USB2.0' not found in symbol library 'Connector'
+    ; warning
+    @(394.97 mm, 281.94 mm): Symbol J7 [USB_C_Receptacle_USB2.0]
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(410.21 mm, 193.04 mm): Vertical Wire, length 1.27 mm
+[endpoint_off_grid]: Symbol pin or wire end off connection grid
+    ; warning
+    @(469.559 mm, 170.18 mm): Horizontal Wire, length 0.341 mm
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(469.559 mm, 170.18 mm): Horizontal Wire, length 0.341 mm
+[multiple_net_names]: Both CPAD_2.2MM and PA4 are attached to the same items; CPAD_2.2MM will be used in the netlist
+    ; warning
+    @(344.17 mm, 255.27 mm): Symbol #PAD03 Pin EP [P$1, Power input, Line]
+    @(469.90 mm, 233.68 mm): Label 'PA4'
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(469.90 mm, 233.68 mm): Symbol U3 Pin 37 [PA4/FIOADDR0, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[multiple_net_names]: Both Q0_B and PB6 are attached to the same items; Q0_B will be used in the netlist
+    ; warning
+    @(480.06 mm, 170.18 mm): Global Label 'Q0_B'
+    @(473.71 mm, 170.18 mm): Label 'PB6'
+[multiple_net_names]: Both CSN_B and PD1 are attached to the same items; CSN_B will be used in the netlist
+    ; warning
+    @(478.79 mm, 177.80 mm): Global Label 'CSN_B'
+    @(473.71 mm, 177.80 mm): Label 'PD1'
+[multiple_net_names]: Both Q1_A and PB3 are attached to the same items; Q1_A will be used in the netlist
+    ; warning
+    @(481.33 mm, 162.56 mm): Global Label 'Q1_A'
+    @(474.98 mm, 162.56 mm): Label 'PB3'
+[multiple_net_names]: Both I0_B and PB4 are attached to the same items; I0_B will be used in the netlist
+    ; warning
+    @(481.33 mm, 165.10 mm): Global Label 'I0_B'
+    @(474.98 mm, 165.10 mm): Label 'PB4'
+[multiple_net_names]: Both SDATA and PD3 are attached to the same items; SDATA will be used in the netlist
+    ; warning
+    @(480.06 mm, 182.88 mm): Global Label 'SDATA'
+    @(474.98 mm, 182.88 mm): Label 'PD3'
+[multiple_net_names]: Both I1_A and PB1 are attached to the same items; I1_A will be used in the netlist
+    ; warning
+    @(482.60 mm, 157.48 mm): Global Label 'I1_A'
+    @(476.25 mm, 157.48 mm): Label 'PB1'
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(469.90 mm, 241.30 mm): Horizontal Wire, length 6.35 mm
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(476.25 mm, 292.10 mm): Symbol U5 Pin 2 [GND, Bidirectional, Line]
+    @(165.10 mm, 314.96 mm): Symbol #FLG02 Pin 1 [Power output, Line]
+[multiple_net_names]: Both CSN_A and PD0 are attached to the same items; CSN_A will be used in the netlist
+    ; warning
+    @(478.79 mm, 175.26 mm): Global Label 'CSN_A'
+    @(477.52 mm, 175.26 mm): Label 'PD0'
+[multiple_net_names]: Both LOCK_B and PD4 are attached to the same items; LOCK_B will be used in the netlist
+    ; warning
+    @(478.79 mm, 185.42 mm): Global Label 'LOCK_B'
+    @(477.52 mm, 185.42 mm): Label 'PD4'
+[multiple_net_names]: Both LOCK_A and PD5 are attached to the same items; LOCK_A will be used in the netlist
+    ; warning
+    @(478.79 mm, 187.96 mm): Global Label 'LOCK_A'
+    @(477.52 mm, 187.96 mm): Label 'PD5'
+[multiple_net_names]: Both Q1_B and PB7 are attached to the same items; Q1_B will be used in the netlist
+    ; warning
+    @(480.06 mm, 172.72 mm): Global Label 'Q1_B'
+    @(478.79 mm, 172.72 mm): Label 'PB7'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(478.79 mm, 175.26 mm): Global Label 'CSN_A'
+    @(280.67 mm, 153.67 mm): Label 'CSN_A'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(478.79 mm, 177.80 mm): Global Label 'CSN_B'
+    @(280.67 mm, 270.51 mm): Label 'CSN_B'
+[multiple_net_names]: Both SCLK and PD2 are attached to the same items; SCLK will be used in the netlist
+    ; warning
+    @(480.06 mm, 180.34 mm): Global Label 'SCLK'
+    @(478.79 mm, 180.34 mm): Label 'PD2'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(478.79 mm, 185.42 mm): Global Label 'LOCK_B'
+    @(280.67 mm, 222.25 mm): Label 'LOCK_B'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(478.79 mm, 187.96 mm): Global Label 'LOCK_A'
+    @(280.67 mm, 105.41 mm): Label 'LOCK_A'
+[multiple_net_names]: Both Q0_A and PB2 are attached to the same items; Q0_A will be used in the netlist
+    ; warning
+    @(481.33 mm, 160.02 mm): Global Label 'Q0_A'
+    @(480.06 mm, 160.02 mm): Label 'PB2'
+[multiple_net_names]: Both I1_B and PB5 are attached to the same items; I1_B will be used in the netlist
+    ; warning
+    @(481.33 mm, 167.64 mm): Global Label 'I1_B'
+    @(480.06 mm, 167.64 mm): Label 'PB5'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(480.06 mm, 170.18 mm): Global Label 'Q0_B'
+    @(280.67 mm, 260.35 mm): Label 'Q0_B'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(480.06 mm, 172.72 mm): Global Label 'Q1_B'
+    @(280.67 mm, 265.43 mm): Label 'Q1_B'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(480.06 mm, 180.34 mm): Global Label 'SCLK'
+    @(280.67 mm, 158.75 mm): Label 'SCLK'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(480.06 mm, 182.88 mm): Global Label 'SDATA'
+    @(280.67 mm, 163.83 mm): Label 'SDATA'
+[multiple_net_names]: Both I0_A and PB0 are attached to the same items; I0_A will be used in the netlist
+    ; warning
+    @(482.60 mm, 154.94 mm): Global Label 'I0_A'
+    @(481.33 mm, 154.94 mm): Label 'PB0'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(481.33 mm, 160.02 mm): Global Label 'Q0_A'
+    @(280.67 mm, 143.51 mm): Label 'Q0_A'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(481.33 mm, 162.56 mm): Global Label 'Q1_A'
+    @(280.67 mm, 148.59 mm): Label 'Q1_A'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(481.33 mm, 165.10 mm): Global Label 'I0_B'
+    @(280.67 mm, 255.27 mm): Label 'I0_B'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(481.33 mm, 167.64 mm): Global Label 'I1_B'
+    @(280.67 mm, 250.19 mm): Label 'I1_B'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(482.60 mm, 154.94 mm): Global Label 'I0_A'
+    @(280.67 mm, 138.43 mm): Label 'I0_A'
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(482.60 mm, 157.48 mm): Global Label 'I1_A'
+    @(280.67 mm, 133.35 mm): Label 'I1_A'
+[unconnected_wire_endpoint]: Unconnected wire endpoint
+    ; warning
+    @(469.90 mm, 193.04 mm): Horizontal Wire, length 13.97 mm
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(485.14 mm, 205.74 mm): Global Label 'DCLK'
+    @(280.67 mm, 168.91 mm): Label 'DCLK'
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(486.41 mm, 281.94 mm): Symbol U5 Pin 5 [OUT, Bidirectional, Line]
+    @(212.09 mm, 194.31 mm): Symbol #FLG01 Pin 1 [Power output, Line]
+[pin_to_pin]: Pins of type Bidirectional and Power output are connected
+    ; warning
+    @(486.41 mm, 287.02 mm): Symbol U5 Pin 4 [NC, Bidirectional, Line]
+    @(212.09 mm, 194.31 mm): Symbol #FLG01 Pin 1 [Power output, Line]
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(518.16 mm, 187.96 mm): Global Label 'PD7'
+    @(471.17 mm, 193.04 mm): Label 'PD7'
+
+ ** ERC messages: 57  Errors 0  Warnings 57
+
+ ** Ignored checks:
+    - Global label only appears once in the schematic
+    - Four connection points are joined together
+    - SPICE model issue
+    - Assigned footprint doesn't match footprint filters

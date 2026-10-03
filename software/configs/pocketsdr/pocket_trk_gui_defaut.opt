@@ -1,0 +1,4 @@
+b_pll = 10
+b_fll_w = 10
+b_fll_n = 5
+b_dll = 0.5

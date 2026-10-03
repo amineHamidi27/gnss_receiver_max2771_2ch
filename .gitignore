@@ -1,0 +1,64 @@
+# --- Données volumineuses (garder hors de Git) ---
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+*.sigmf-data
+*.bin
+*.dat
+*.raw
+*.iq
+*.gz
+*.zip
+
+# --- Livres et datasheets (droits d'auteur + poids) ---
+docs/references/**/*.pdf
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+ven/
+.ipynb_checkpoints/
+
+# --- MATLAB ---
+*.asv
+*.autosave
+slprj/
+
+# --- Simulations SPICE / EDA ---
+*.log.bak
+asic_to2725/**/simulations/
+*.ext
+*.sim
+
+# --- KiCad ---
+*-backups/
+*.kicad_prl
+fp-info-cache
+*.lck
+.history/
+_autosave-*
+
+# --- Firmware / compilation ---
+build/
+build_*/
+*.o
+*.rel
+*.lst
+*.sym
+*.map
+
+# --- Éditeurs / système ---
+.vscode/
+.idea/
+.DS_Store
+*~
+*.swp
+
+# --- Sorties temporaires de pocket_trk / pocket_dump ---
+/*.log
+/*.nmea
+.pocket_navdata.csv
+fftw_wisdom
+*.bin.tag

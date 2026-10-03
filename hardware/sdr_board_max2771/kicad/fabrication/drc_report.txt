@@ -1,0 +1,57 @@
+** Drc report for pcb.kicad_pcb **
+** Created on 2026-09-22T14:09:24 **
+** Report includes: Errors, Warnings, Exclusions **
+
+** Found 10 DRC violations **
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(93.4900 mm, 133.8250 mm): Pad A1 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(87.0900 mm, 133.8250 mm): Pad A12 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(87.0900 mm, 133.8250 mm): Pad B1 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(93.4900 mm, 133.8250 mm): Pad B12 [CPAD_2.2MM] of J7 on F.Cu
+[starved_thermal]: Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)
+    Local override; error
+    @(106.2500 mm, 126.4000 mm): Zone [CPAD_2.2MM] on F.Cu, priority 0
+    @(84.7000 mm, 151.2500 mm): Pad 2 [CPAD_2.2MM] of C27 on F.Cu
+[hole_clearance]: Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1944 mm)
+    Rule: board setup constraints hole; error
+    @(93.4900 mm, 133.8250 mm): Pad A1 [CPAD_2.2MM] of J7 on F.Cu
+    @(93.1800 mm, 132.7500 mm): NPTH pad of J7
+[hole_clearance]: Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1944 mm)
+    Rule: board setup constraints hole; error
+    @(93.4900 mm, 133.8250 mm): Pad B12 [CPAD_2.2MM] of J7 on F.Cu
+    @(93.1800 mm, 132.7500 mm): NPTH pad of J7
+[hole_clearance]: Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1944 mm)
+    Rule: board setup constraints hole; error
+    @(87.0900 mm, 133.8250 mm): Pad A12 [CPAD_2.2MM] of J7 on F.Cu
+    @(87.4000 mm, 132.7500 mm): NPTH pad of J7
+[hole_clearance]: Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1944 mm)
+    Rule: board setup constraints hole; error
+    @(87.0900 mm, 133.8250 mm): Pad B1 [CPAD_2.2MM] of J7 on F.Cu
+    @(87.4000 mm, 132.7500 mm): NPTH pad of J7
+[lib_footprint_mismatch]: Footprint 'USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal' does not match copy in library 'Connector_USB'
+    Local override; warning
+    @(90.2900 mm, 130.1450 mm): Footprint J7
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - Footprint component type doesn't match footprint pads
+
+** End of Report **
