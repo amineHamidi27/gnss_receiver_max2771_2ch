@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 """
 iridium_detect.py - Detecte des signaux IRIDIUM dans une capture Pocket SDR.
 

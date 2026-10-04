@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 # Copie les anciens dossiers du Bureau dans l'arborescence du projet.
 # Les originaux ne sont PAS modifiés ni supprimés.
 #

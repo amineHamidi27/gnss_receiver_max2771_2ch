@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 """
 Balayage du LO d'un canal MAX2771 à gain PGA fixe (AGC coupé) : mesure la puissance
 reçue en fonction de la fréquence -> réponse antenne active + LNA + filtres.

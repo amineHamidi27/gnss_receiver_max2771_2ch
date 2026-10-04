@@ -49,6 +49,10 @@ pip install -r requirements.txt
 
 MATLAB, Python (NumPy, SigMF), GNU Radio, PocketSDR, GNSS-SDR, ngspice, xschem, magic, KiCad.
 
-## Licence
+## Crédits et licence
 
-À définir (voir [LICENSE](LICENSE) une fois choisie).
+Projet basé sur [Pocket SDR](https://github.com/tomojitakasu/PocketSDR) de **Tomoji Takasu** et sur
+[max2771_fx2lp](https://github.com/jmfriedt/max2771_fx2lp) de **Jean-Michel Friedt**, mon professeur et encadrant.
+Détail des travaux utilisés et de leurs licences : [CREDITS.md](CREDITS.md).
+
+Code : BSD-2-Clause ([LICENSE](LICENSE)), sauf `firmware/` en GPL-3.0-or-later (dérivé de max2771_fx2lp).

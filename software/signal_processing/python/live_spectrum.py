@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 """
 Live Spectrum Analyzer — FX2LP + MAX2771 + AD9851
 Interactive controls:

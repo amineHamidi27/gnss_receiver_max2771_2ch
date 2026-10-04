@@ -1,0 +1,74 @@
+diff -u orig_src/pocket_sdr.h b/src/pocket_sdr.h
+--- a/src/pocket_sdr.h	2026-10-04 12:00:43.233156513 +0200
++++ b/src/pocket_sdr.h	2026-10-04 12:00:43.254997258 +0200
+@@ -418,6 +418,9 @@
+ sdr_usb_t *sdr_usb_open(int bus, int port, const uint16_t *vid,
+     const uint16_t *pid, int n);
+ void sdr_usb_close(sdr_usb_t *usb);
++#ifdef ANDROID
++void sdr_usb_set_android_fd(int fd);
++#endif
+ int sdr_usb_reset(sdr_usb_t *usb);
+ int sdr_usb_req(sdr_usb_t *usb, int mode, uint8_t req, uint16_t val,
+     uint8_t *data, int size);
+diff -u orig_src/sdr_usb.c b/src/sdr_usb.c
+--- a/src/sdr_usb.c	2026-10-04 12:00:43.233087632 +0200
++++ b/src/sdr_usb.c	2026-10-04 12:00:43.254836656 +0200
+@@ -25,6 +25,19 @@
+ #define TO_TRANSFER     15000    // USB transfer timeout (ms)
+ #endif
+ 
++#ifdef ANDROID
++static int android_usb_fd = -1; // USB device fd from Android UsbManager
++
++//------------------------------------------------------------------------------
++//  Set the USB device file descriptor obtained from Android UsbManager
++//  (Android port). Pass -1 to clear it.
++//
++void sdr_usb_set_android_fd(int fd)
++{
++    android_usb_fd = fd;
++}
++#endif
++
+ //------------------------------------------------------------------------------
+ //  Open USB device.
+ //
+@@ -65,6 +78,27 @@
+     sdr_usb_t *usb = (sdr_usb_t *)sdr_malloc(sizeof(sdr_usb_t));
+     int i, j, ndev, ret;
+     
++#ifdef ANDROID
++    // Android: no USB enumeration without root. The app obtains a file
++    // descriptor from UsbManager.openDevice() and hands it over with
++    // sdr_usb_set_android_fd(). libusb wraps it as an opened device.
++    if (android_usb_fd >= 0) {
++        libusb_set_option(NULL, LIBUSB_OPTION_NO_DEVICE_DISCOVERY);
++        if ((ret = libusb_init(&usb->ctx))) {
++            fprintf(stderr, "libusb_init error (%d)\n", ret);
++            sdr_free(usb);
++            return NULL;
++        }
++        if ((ret = libusb_wrap_sys_device(usb->ctx, (intptr_t)android_usb_fd,
++                &usb->h))) {
++            fprintf(stderr, "libusb_wrap_sys_device error (%d)\n", ret);
++            libusb_exit(usb->ctx);
++            sdr_free(usb);
++            return NULL;
++        }
++        goto alloc_transfers;
++    }
++#endif
+     if ((ret = libusb_init(&usb->ctx))) {
+         fprintf(stderr, "libusb_init error (%d)\n", ret);
+         sdr_free(usb);
+@@ -99,6 +133,9 @@
+     }
+     libusb_free_device_list(devs, 1);
+     
++#ifdef ANDROID
++alloc_transfers:
++#endif
+     for (int i = 0; i < SDR_MAX_UBUFF; i++) {
+         if (!(usb->transfer[i] = libusb_alloc_transfer(0))) {
+             fprintf(stderr, "libusb_alloc_transfer(%d) error\n", i);

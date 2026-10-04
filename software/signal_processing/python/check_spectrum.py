@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 """
 Vérification rapide d'une capture pocket_dump (INT8 / INT8X2) : histogramme des
 échantillons, équilibre I/Q, spectre (Welch). Lit F_S / F_LO / IQ dans le .tag.

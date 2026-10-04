@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 # Test complet des 2 canaux : firmware, capture, spectre, test LNA de CH2.
 #
 #   ./tools/test_canaux.sh            # conf L1L2 (CH1 = L1, CH2 = L2)

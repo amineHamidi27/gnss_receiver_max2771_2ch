@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
+# Uses the Pocket SDR core by Tomoji Takasu (BSD-2-Clause), https://github.com/tomojitakasu/PocketSDR
+cmake_minimum_required(VERSION 3.22.1)
+project(pocketsdr_android C CXX)
+
+# -----------------------------------------------------------------------------
+# Native part of PocketSDR Android:
+#   libusb (Android fd wrapping) + RTKLIB + PocketFFT + Pocket SDR core + JNI
+# Everything is linked into one shared library: libpocketsdr_jni.so
+# -----------------------------------------------------------------------------
+
+set(TP ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_C_FLAGS_RELEASE   "-O3")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3")
+# Debug builds still need optimized correlators to run in real time
+set(CMAKE_C_FLAGS_DEBUG     "-O2 -g")
+set(CMAKE_CXX_FLAGS_DEBUG   "-O2 -g")
+
+# Pocket SDR includes <libusb-1.0/libusb.h>: expose libusb.h under that path
+file(COPY ${TP}/libusb/libusb/libusb.h
+     DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/include/libusb-1.0)
+
+# ---- libusb -----------------------------------------------------------------
+add_library(usb1 STATIC
+    ${TP}/libusb/libusb/core.c
+    ${TP}/libusb/libusb/descriptor.c
+    ${TP}/libusb/libusb/hotplug.c
+    ${TP}/libusb/libusb/io.c
+    ${TP}/libusb/libusb/sync.c
+    ${TP}/libusb/libusb/strerror.c
+    ${TP}/libusb/libusb/os/linux_usbfs.c
+    ${TP}/libusb/libusb/os/events_posix.c
+    ${TP}/libusb/libusb/os/threads_posix.c
+    ${TP}/libusb/libusb/os/linux_netlink.c)
+target_include_directories(usb1 PRIVATE
+    ${TP}/libusb ${TP}/libusb/libusb ${TP}/libusb/libusb/os)
+target_compile_options(usb1 PRIVATE -fvisibility=hidden -w)
+
+# ---- RTKLIB -----------------------------------------------------------------
+set(RTK ${TP}/rtklib/src)
+add_library(rtk STATIC
+    ${RTK}/rtkcmn.c ${RTK}/tides.c ${RTK}/rtkpos.c ${RTK}/geoid.c
+    ${RTK}/solution.c ${RTK}/lambda.c ${RTK}/sbas.c ${RTK}/stream.c
+    ${RTK}/rcvraw.c ${RTK}/rtcm.c ${RTK}/rtcm2.c ${RTK}/rtcm3.c
+    ${RTK}/rtcm3e.c ${RTK}/preceph.c ${RTK}/options.c ${RTK}/pntpos.c
+    ${RTK}/ppp.c ${RTK}/ppp_ar.c ${RTK}/ephemeris.c ${RTK}/rinex.c
+    ${RTK}/ionex.c ${RTK}/convrnx.c ${RTK}/streamsvr.c
+    ${RTK}/rcv/binex.c ${RTK}/rcv/ublox.c ${RTK}/rcv/novatel.c
+    ${RTK}/rcv/septentrio.c
+    ${TP}/rtklib/rtklib_wrap.c)
+target_include_directories(rtk PUBLIC ${RTK})
+target_compile_definitions(rtk PUBLIC SVR_REUSEADDR TRACE)
+target_compile_options(rtk PRIVATE -std=gnu99 -w)
+
+# ---- PocketFFT --------------------------------------------------------------
+add_library(pocketfft STATIC ${TP}/pocketfft/pocketfft_wrap.cpp)
+target_include_directories(pocketfft PUBLIC ${TP}/pocketfft)
+target_compile_definitions(pocketfft PRIVATE POCKETFFT_CACHE_SIZE=96000)
+target_compile_options(pocketfft PRIVATE -w)
+
+# ---- Pocket SDR core --------------------------------------------------------
+set(PS ${TP}/pocketsdr/src)
+add_library(pocketsdr STATIC
+    ${PS}/sdr_cmn.c ${PS}/sdr_func.c ${PS}/sdr_code.c ${PS}/sdr_code_gal.c
+    ${PS}/sdr_ch.c ${PS}/sdr_nav.c ${PS}/sdr_pvt.c ${PS}/sdr_rcv.c
+    ${PS}/sdr_fec.c ${PS}/sdr_ldpc.c ${PS}/sdr_nb_ldpc.c ${PS}/sdr_usb.c
+    ${PS}/sdr_dev.c ${PS}/sdr_conf.c ${PS}/sdr_sdev.c ${PS}/sdr_array.c)
+target_include_directories(pocketsdr PUBLIC
+    ${PS} ${CMAKE_CURRENT_BINARY_DIR}/include)
+target_link_libraries(pocketsdr PUBLIC rtk pocketfft usb1)
+target_compile_options(pocketsdr PRIVATE -Wno-unused-parameter -w)
+if(ANDROID)
+    target_compile_definitions(pocketsdr PUBLIC ANDROID)
+endif()
+# SIMD: NEON on arm64 (Pocket SDR already ships NEON kernels),
+# AVX2 on x86_64 host builds, generic C otherwise.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    target_compile_definitions(pocketsdr PUBLIC NEON)
+    # Most phones since 2018 (Cortex-A75+) have the dot-product extension.
+    # Enable it with -DPOCKETSDR_DOTPROD=ON for faster correlators.
+    option(POCKETSDR_DOTPROD "Use ARMv8.2 dot-product instructions" OFF)
+    if(POCKETSDR_DOTPROD)
+        target_compile_options(pocketsdr PRIVATE -march=armv8.2-a+dotprod)
+    endif()
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT ANDROID)
+    target_compile_definitions(pocketsdr PUBLIC AVX2)
+    target_compile_options(pocketsdr PRIVATE -mavx2 -mfma)
+endif()
+
+# ---- JNI bridge -------------------------------------------------------------
+add_library(pocketsdr_jni SHARED pocketsdr_jni.c)
+target_link_libraries(pocketsdr_jni PRIVATE pocketsdr)
+if(ANDROID)
+    find_library(log-lib log)
+    target_link_libraries(pocketsdr_jni PRIVATE ${log-lib})
+else()
+    # Host build (CI / syntax check only)
+    find_package(JNI REQUIRED)
+    target_include_directories(pocketsdr_jni PRIVATE ${JNI_INCLUDE_DIRS})
+    find_package(Threads REQUIRED)
+    target_link_libraries(pocketsdr_jni PRIVATE Threads::Threads m)
+endif()

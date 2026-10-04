@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">EliseSDR</string>
+    <string name="notif_channel">GNSS receiver</string>
+    <string name="notif_running">Receiver running</string>
+</resources>

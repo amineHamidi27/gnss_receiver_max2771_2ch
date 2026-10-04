@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pocket SDR front-end: Cypress EZ-USB FX2LP (04B4:1004) and FX3 (04B4:00F1) -->
+    <usb-device vendor-id="1204" product-id="4100" />
+    <usb-device vendor-id="1204" product-id="241" />
+    <!-- Blank FX2 (04B4:8613): the app loads the firmware into RAM, then it becomes 04B4:1004 -->
+    <usb-device vendor-id="1204" product-id="34323" />
+</resources>

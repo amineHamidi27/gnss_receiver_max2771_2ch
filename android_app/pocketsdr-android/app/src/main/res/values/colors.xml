@@ -1,0 +1,5 @@
+<resources>
+    <color name="ground">#FFF3F4F7</color>
+    <color name="nav">#FFFFFFFF</color>
+    <color name="accent">#FFC77700</color>
+</resources>

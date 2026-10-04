@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Mohamed Amine Hamidi Touati
+# Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 """
 Mesure de la stabilité de phase porteuse d'un satellite GPS L1 C/A dans une
 capture pocket_dump (INT8X2), en boucle ouverte, sans PLL :

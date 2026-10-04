@@ -1,3 +1,12 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 Mohamed Amine Hamidi Touati
+ * Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
+ * Based on max2771_fx2lp by Jean-Michel Friedt (GPL-3.0), https://github.com/jmfriedt/max2771_fx2lp,
+ * the Pocket SDR front-end protocol by Tomoji Takasu, https://github.com/tomojitakasu/PocketSDR,
+ * and fx2lib (LGPL-2.1), https://github.com/djmuhlestein/fx2lib
+ */
+
 #include <stdio.h>
 #include <stdint.h>
 #include <fx2regs.h>
@@ -144,7 +153,13 @@ void hispeed_isr(void) __interrupt (HISPEED_ISR) {
 void main(void) {
     got_sud = FALSE;
     
+    /* diagnostic de démarrage par LED : LED5 (PD6) + LED6 (PD7) allumées au début,
+       LED6 éteinte après la ré-énumération, les deux éteintes à la fin de device_init() */
+    OED |= 0xC0;
+    IOD |= 0xC0;
+    
     RENUMERATE_UNCOND();
+    IOD &= ~0x80;
     SETCPUFREQ(CLK_48M);
     SETIF48MHZ();
     

@@ -62,3 +62,12 @@ build_*/
 .pocket_navdata.csv
 fftw_wisdom
 *.bin.tag
+
+# --- Android ---
+*.apk
+android_app/pocketsdr-android/.gradle/
+android_app/pocketsdr-android/app/.cxx/
+android_app/pocketsdr-android/local.properties
+
+# Pocket SDR (T. Takasu) : copie locale, 935 Mo, voir https://github.com/tomojitakasu/PocketSDR
+third_party/PocketSDR-master/

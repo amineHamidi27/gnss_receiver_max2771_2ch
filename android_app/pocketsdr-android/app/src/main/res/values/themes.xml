@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.PocketSDR" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/nav</item>
+    </style>
+</resources>
