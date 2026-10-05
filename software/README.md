@@ -9,8 +9,7 @@
 | `configs/gnss-sdr/` | Fichiers `.conf` GNSS-SDR |
 | `configs/pocketsdr/` | Configuration PocketSDR (registres MAX2771, etc.) |
 
-Les scripts lisent les enregistrements dans `../data/raw/` : ne jamais mettre de chemin absolu
-du type `/home/amine/...` dans le code.
+Les scripts lisent les enregistrements dans `../data/raw/` : 
 
 ## Scripts
 

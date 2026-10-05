@@ -3,6 +3,8 @@
 // Part of gnss_receiver_max2771 - https://github.com/amineHamidi27/gnss_receiver_max2771_2ch
 // Uses the Pocket SDR core by Tomoji Takasu (BSD-2-Clause), https://github.com/tomojitakasu/PocketSDR
 
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -32,12 +34,28 @@ android {
         }
     }
 
+    // Clé de signature release : keystore.properties (hors Git) à la racine du projet Android
+    //   storeFile=/chemin/elisesdr-release.jks
+    //   storePassword=...   keyAlias=elisesdr   keyPassword=...
+    val keystoreFile = rootProject.file("keystore.properties")
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            val k = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+            create("release") {
+                storeFile = file(k.getProperty("storeFile"))
+                storePassword = k.getProperty("storePassword")
+                keyAlias = k.getProperty("keyAlias")
+                keyPassword = k.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Debug-signed so CI artifacts install directly; use your own
-            // keystore before publishing on a store.
-            signingConfig = signingConfigs.getByName("debug")
+            // Sans keystore.properties, l'APK release est signé avec la clé de debug
+            signingConfig = if (keystoreFile.exists()) signingConfigs.getByName("release")
+                            else signingConfigs.getByName("debug")
         }
     }
 

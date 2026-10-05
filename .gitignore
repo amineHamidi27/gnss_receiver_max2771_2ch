@@ -65,9 +65,13 @@ fftw_wisdom
 
 # --- Android ---
 *.apk
-android_app/pocketsdr-android/.gradle/
-android_app/pocketsdr-android/app/.cxx/
-android_app/pocketsdr-android/local.properties
+*.aab
+*.jks
+*.keystore
+keystore.properties
+android_app/*/.gradle/
+android_app/*/app/.cxx/
+android_app/*/local.properties
 
 # Pocket SDR (T. Takasu) : copie locale, 935 Mo, voir https://github.com/tomojitakasu/PocketSDR
 third_party/PocketSDR-master/
