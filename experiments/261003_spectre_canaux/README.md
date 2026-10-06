@@ -213,7 +213,7 @@ Pocket SDR utilise un **Epson TG2520SMN 24.0000M-MCGNNM3** (TCXO GNSS). Pistes :
   - satellites tenus 100 à 190 s (E10 191 s, G15 187 s, G23 172 s, E19 164 s, G05 158 s, G24 150 s)
   - 358 pages de navigation (Galileo surtout), 6 erreurs de parité GPS seulement
   - **24 positions** (`trk_bw20_6min.log`, `trk_bw20_6min.nmea`), 4 à 6 satellites
-  - moyenne 47,249905 N, 5,992356 E, 362,8 m ; dispersion 2,8 m rms horizontal, 3,3 m vertical
+  - moyenne 47,xx9905 N, 5,xx2356 E, 362,8 m ; dispersion 2,8 m rms horizontal, 3,3 m vertical
   - écart avec le fix du 29/09 : 15,7 m horizontal, +20,8 m vertical (géométrie à 4-6 satellites, session courte)
 - **Cause racine à corriger côté matériel** : instabilité du TCXO (vérifier la référence montée vs Epson TG2520SMN de Pocket SDR)
 
@@ -294,4 +294,4 @@ Le diagnostic « LNA de U2 hors service » des parties 3 à 5 n'est PAS établi.
 Conf `software/configs/pocketsdr/pocket_board_CH2_L1_24MHz.conf`, signaux L1CA + E1B sur RF CH 2.
 - PLL 10 Hz (défaut interface) : 10 satellites, jusqu'à 46 dB-Hz (G32), mais décrochages (PLI ≈ 0), 45 NAV, pas de position
 - **PLL 20 Hz (`pocket_trk_bw20.opt`) : premier fix à 93 s, 95 positions**, 5 à 8 satellites, satellites tenus 120–195 s,
-  448 pages de navigation ; moyenne 47,249924 N, 5,992356 E, 365 m ; dispersion 7,2 m rms (H), 4,8 m (V)
+  448 pages de navigation ; moyenne 47,xx9924 N, 5,xx2356 E, 365 m ; dispersion 7,2 m rms (H), 4,8 m (V)
