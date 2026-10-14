@@ -1,0 +1,542 @@
+% Build: pdflatex report3_course5.tex (twice). Figures: python3 make_figures_en.py
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\small}
+\setlength{\tabcolsep}{5pt}
+
+\graphicspath{{figures/}}
+
+\title{Report 3. From acquisition to position:\\
+a software GPS L1 receiver on the MAX2771 / FX2LP board}
+\author{Mohamed Amine Hamidi Touati}
+\date{M2 project, course 5, 12 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report picks up where the previous one stopped (clock and tracking loops) and follows course~5:
+capture, acquisition, tracking, navigation message, position, and the link between SNR and C/N0.
+Everything comes from one recording: 4~min~5~s of GPS L1 on channel~1 and L2 on channel~2, made at
+12~MS/s on 12~October 2026. Pocket SDR acquires 5 strong satellites on L1 (39 to 47~dB-Hz) and the
+same 5 on L2C. My own tracking code follows them for 240~s with a C/N0 within 0.3~dB of Pocket SDR on
+the four satellites that stay in view, and my navigation decoder reads 1879 of 1880 words with
+correct parity. From these I compute 234 positions with my own least-squares solver. Carrier smoothing
+and a default ionosphere model bring the spread from 25.9 to 5.8~m 2D rms and the mean offset from the
+reference from 13.3 to about 7~m. Pocket SDR gives 223 positions (9.1~m 2D rms)
+only once its elevation mask goes from 15° to 5°: at 15° it keeps 4 GPS satellites whose geometry has
+a GDOP of 412, and rejects every solution. gnss-sdr reads full ephemeris for only 3 satellites and
+gives no position. The measured post-correlation SNR grows with integration time as
+$C/N_0 \times T$ predicts, within 0.1~dB on the strongest satellite.
+\end{abstract}
+
+\section{The recording}
+
+The board has two MAX2771 front ends behind an FX2LP USB controller. Since 12~October the L1 antenna
+feeds CH1 and a separate L2 antenna feeds CH2. I use a configuration I wrote for this,
+\texttt{pocket\_board\_L1L2\_12MHz.conf}: CH1 tuned to 1575.42~MHz, CH2 to 1227.60~MHz, both at
+12~MS/s with 2-bit I/Q samples. 12~MS/s is the 24~MHz TCXO divided by 2, so the ADC clock and the
+synthesiser stay in integer mode. The fractional settings (4.092, 8 or 20~MHz) flip the sign of the
+measured Doppler on this board, which I showed in the previous report.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+Time (UTC) & Channels & Length, size & Measured rate \\
+\midrule
+16:11:02--16:15:07 & CH1: L1, CH2: L2 & 245 s, $2 \times 5.9$ GB & 11~996.6 kS/s \\
+\bottomrule
+\end{tabular}
+\caption{The recording used in this report (\texttt{pocket\_dump}). The window faces a clear sky from
+the top floor.}
+\end{table}
+
+The first attempt failed in a useful way. Acquisition at 0, 150 and 230~s found no satellite on CH1,
+while CH2 was fine: the L1 antenna cable had come off when I unplugged the board. I reconnected it,
+checked a 5~s test recording, then recorded again. Running acquisition on a few slices of a long
+file costs seconds and catches this kind of fault before hours of processing.
+
+The MAX2771 delivers a mirrored spectrum, so all tools read the samples as $I - jQ$.
+
+\section{Acquisition}
+
+\subsection{GPS L1 C/A with Pocket SDR and with my code}
+
+\texttt{pocket\_acq.py} searches the 32 GPS PRNs over $\pm 15$~kHz of Doppler. Noise alone gives
+33--34~dB-Hz. Five satellites stand clear of it: G32 at 46.6~dB-Hz, G10, G25, G12 and G13 between
+39 and 42 (figure~\ref{fig:acq}, left). G29 at 36.5~dB-Hz is borderline.
+
+My \texttt{acquire\_l1ca.m} does a parallel code-phase search with FFTs, 1~ms coherent and 4~ms
+non-coherent integration, in 250~Hz Doppler steps. It finds the same five satellites with the same
+code phase to 0.1 chip (table~\ref{tab:acq}, figure~\ref{fig:map}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+PRN & C/N0, Pocket & Doppler, Pocket & Doppler, mine & Code phase (chips), Pocket / mine & Metric \\
+\midrule
+32 & 46.6 & $+2072$ & $+2000$ & 411.6 / 411.5 & 47.6 \\
+10 & 42.2 & $-2459$ & $-2500$ & 655.9 / 655.9 & 15.2 \\
+25 & 41.1 & $+2284$ & $+2500$ & 731.5 / 731.5 & 18.5 \\
+12 & 39.4 & $+512$ & $+250$ & 618.6 / 618.6 & 10.4 \\
+13 & 39.1 & $+245$ & $+250$ & 124.5 / 124.6 & 9.9 \\
+\bottomrule
+\end{tabular}
+\caption{L1 C/A acquisition. C/N0 in dB-Hz, Doppler in Hz. The metric is the ratio of the peak to
+the floor of the code-Doppler map.}
+\label{tab:acq}
+\end{table}
+
+The Dopplers differ by up to 262~Hz. That is expected: with 1~ms of coherent integration the
+correlation peak is 2~kHz wide between its first nulls (figure~\ref{fig:map}, bottom right), so
+either answer is only a starting point. Tracking refines it to a few hertz.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{acq_L1_L2.png}
+\caption{Acquisition C/N0. Left: L1 C/A on CH1, all 32 PRNs. Right: L2CM on CH2 for the five
+satellites found on L1. The dashed line at 38~dB-Hz is a guide for the eye.}
+\label{fig:acq}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{acq_map.png}
+\caption{My acquisition of G32. Top: zoom on the code-Doppler map. Bottom: cuts through the peak. The
+code peak is one sample wide; the Doppler peak is set by the 1~ms integration.}
+\label{fig:map}
+\end{figure}
+
+\subsection{GPS L2C on the second channel}
+
+L2C carries two codes; L2CM is 10~230 chips long and repeats every 20~ms. Pocket SDR finds all five
+satellites on CH2 (table~\ref{tab:l2}). The code delays agree with L1 to less than 0.1~µs, about
+30~m, which is 1/20 of an L2CM chip. G32, the strongest on L1, is 8~dB weaker on L2: the two
+antennas do not point the same way and L2C is transmitted with less power than L1 C/A.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+PRN & C/N0 L1 C/A & C/N0 L2CM & L2CM code delay minus L1 \\
+\midrule
+10 & 42.2 & 35.9 & 0.09 µs \\
+12 & 39.4 & 37.8 & 0.00 µs \\
+13 & 39.1 & 38.5 & 0.08 µs \\
+25 & 41.1 & 40.2 & 0.00 µs \\
+32 & 46.6 & 37.7 & 0.00 µs \\
+\bottomrule
+\end{tabular}
+\caption{L1 and L2 on the two channels, same recording (C/N0 in dB-Hz).}
+\label{tab:l2}
+\end{table}
+
+\section{Tracking with Pocket SDR: the PLL bandwidth}
+
+Course~5 asks how the PLL bandwidth affects tracking. I ran \texttt{pocket\_trk} on the full L1 file
+five times, changing only the PLL noise bandwidth. Pocket SDR tracks 8 satellites: the five above
+plus G15, G28 and G29.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrl@{}}
+\toprule
+PLL bandwidth & Losses of lock & Satellites lost (time, C/N0 at loss) \\
+\midrule
+5 Hz (default) & 3 & G28 (41 s, 33.4), G28 (65 s, 35.7), G13 (131 s, 22.0) \\
+10 Hz & 5 & G28 (41 s), G15 (44 s), G13 (131 s, 228 s, 234 s) \\
+20 Hz & 3 & G15 (37 s, 33.4), G15 (55 s, 34.2), G13 (130 s, 25.2) \\
+25 Hz & 1 & G13 (131 s, 22.3) \\
+30 Hz & 1 & G13 (130 s, 23.9) \\
+\bottomrule
+\end{tabular}
+\caption{Losses of lock in 245~s (C/N0 in dB-Hz).}
+\label{tab:pll}
+\end{table}
+
+Two kinds of loss show up (figure~\ref{fig:pll}). G13 drops in every run near 130~s: its C/N0 falls
+from 36~dB-Hz at 90~s to below 25 at 130~s, which looks like a building in the line of sight, and no
+bandwidth saves it. G15 and G28 are lost in the first minute at 33--35~dB-Hz with 5 to 20~Hz, and not
+with 25 or 30~Hz. A wider loop follows the dynamics (satellite motion, TCXO drift) with less lag, at
+the cost of more phase noise. At 33--35~dB-Hz the lag dominates here. The rule $B_n T \le 0.25$ is
+far from binding at $T = 1$~ms (250~Hz).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{pocket_pll.png}
+\caption{C/N0 tracked by Pocket SDR for three PLL bandwidths. Gaps are losses of lock.}
+\label{fig:pll}
+\end{figure}
+
+None of these five runs outputs a position, although at least 5 strong satellites are tracked
+throughout. The status line shows solutions that Pocket SDR rejects, with heights of $-1.3$ or
+$+3.2$~km. The tracking is not at fault: with Galileo E1B on the same file, Pocket SDR fixes at once.
+The log of a combined GPS + Galileo run lists the satellites it uses, and two GPS satellites are never
+among them: G10 at 7° elevation and G29 at 5°. Pocket SDR ignores satellites below 15°
+(\texttt{EL\_MASK} in \texttt{sdr\_pvt.c}). In GPS alone this leaves G12, G13, G25 and G32: all on the
+west side the window sees (azimuth 258 to 321°), two of them near the zenith. I computed the GDOP of
+these four from their azimuth and elevation: 412. RTKLIB, inside Pocket SDR, rejects any solution with a
+GDOP above 30. Adding G10 brings the GDOP down to 7.5.
+
+{\sloppy The mask is an option. With \texttt{el\_mask = 5} added to the 20~Hz PLL settings
+(file \texttt{pll20\_el5.opt}), Pocket SDR gives its first position at 22.8~s and then one per
+second to the end: 223 positions with 5 to 7 satellites (section~\ref{sec:pvt}). With a single window,
+the default mask threw away the only usable geometry.\par}
+
+\section{My tracking: \texttt{track\_l1ca.m}}
+
+\subsection{What the code does}
+
+One iteration processes one code period (1~ms):
+
+\begin{itemize}
+\item three correlators, early, prompt and late (E, P, L), at $\pm 0.5$~chip, against a code
+$\times$ carrier replica;
+\item a second-order Costas PLL, discriminator $\varphi = \arctan(Q/I)$, which ignores the navigation
+bits, bandwidth 20~Hz, after 0.5~s of FLL pull-in;
+\item a normalised early-minus-late DLL, $\varepsilon = (|E|-|L|)/(|E|+|L|)$, bandwidth 2~Hz, aided by
+the carrier (code rate $= 1.023~\text{MHz} \times (1 + f_D/1575.42~\text{MHz})$);
+\item at the start, a fine frequency search: 10~ms coherent correlation, 5~Hz steps,
+$\pm 300$~Hz around the acquisition Doppler;
+\item a parabola through (E, P, L), which gives the fine position of the correlation peak;
+\item C/N0 from moments, once the PLL is locked: $A = \langle |I| \rangle$, $\sigma^2 = \mathrm{var}(Q)$,
+$C/N_0 = A^2/(2\sigma^2 T)$, averaged over 1~s.
+\end{itemize}
+
+Each satellite runs in its own Octave process (\texttt{poursuite\_un\_prn.m}). Five satellites over
+240~s take about 10~minutes in parallel instead of 45 one after the other.
+
+\subsection{Results against Pocket SDR}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+PRN & C/N0 mine & C/N0 Pocket SDR & Lock indicator & PLL $\sigma$ measured / theory & $|E|/|P|$ \\
+\midrule
+G32 & 46.8 & 47.0 & 0.98 & 5.9° / 5.8° & 0.53 \\
+G25 & 42.4 & 42.7 & 0.94 & 10.1° / 9.8° & 0.54 \\
+G10 & 42.3 & 42.6 & 0.94 & 10.0° / 9.8° & 0.54 \\
+G12 & 38.6 & 38.8 & 0.86 & 15.8° / 15.0° & 0.57 \\
+G13 & 33.3 & 36.2 & 0.56 & 32.2° / 27.8° & 0.66 \\
+\bottomrule
+\end{tabular}
+\caption{240~s of tracking, PLL 20~Hz in both receivers (C/N0 in dB-Hz, mean after pull-in). The
+lock indicator is $\langle \cos 2\varphi \rangle$. Theory for the discriminator noise:
+$\sigma_\varphi = 1/\sqrt{2\,(C/N_0)\,T}$ with $T = 1$~ms.}
+\label{tab:trk}
+\end{table}
+
+On the four satellites that stay in view, my C/N0 is 0.2 to 0.3~dB below Pocket SDR, and the
+measured phase noise is within 0.8° of theory. The Dopplers of both receivers overlap over the
+whole recording (figure~\ref{fig:trk}).
+
+G13 differs because the two receivers handle the fade differently. Pocket SDR declares the signal
+lost at 130~s and comes back at 232~s, so its mean covers only the good periods. My code has no loss
+detector: it keeps the loop running through the fade, at an estimated 25--30~dB-Hz, and these
+seconds pull its mean down. It holds on: the Doppler stays on Pocket SDR's curve and G13 is still
+tracked when its signal returns.
+
+The ratio $|E|/|P|$ is 0.53 instead of 0.50 for an ideal triangle. The 4.2~MHz front-end filter rounds
+the top of the correlation peak, which raises the early and late values.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{tracking.png}
+\caption{Doppler and C/N0 of my tracking (lines) and Pocket SDR (dots).}
+\label{fig:trk}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{correlators.png}
+\caption{G32 in my tracking. The prompt correlator sits on the I axis (PLL locked); I switches sign
+with the 50~bit/s navigation data; the early and late correlators are half the prompt; the PLL
+phase noise matches theory.}
+\label{fig:corr}
+\end{figure}
+
+\section{Navigation message: \texttt{nav\_l1ca.m}}
+
+\begin{itemize}
+\item \textbf{Bit sync.} The sign of I can only change at a bit edge. A histogram of sign changes
+modulo 20~ms puts every change of G10 (5466) in one bin. On the weak G13 the right bin holds 5408 of
+25~031 changes and the next one 1093: still unambiguous.
+\item \textbf{Bits.} Sign of the sum of I over 20~ms.
+\item \textbf{Frame sync.} The preamble \texttt{10001011}, in either polarity, at the head of each
+300-bit subframe (6~s). A real preamble repeats 300 bits later; I require this, because a data word
+can start with the same 8 bits by chance and then pass parity.
+\item \textbf{Parity.} IS-GPS-200: 6 parity bits per 30-bit word, computed with the last two bits of
+the previous word ($D_{29}^*$, $D_{30}^*$). $D_{30}^* = 1$ means the data bits are inverted.
+\item \textbf{Time.} The handover word gives the time of week (TOW) of the next subframe, in 6~s
+steps, and the subframe number.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrl@{}}
+\toprule
+PRN & Bit offset (ms) & Subframes & Words with correct parity & Subframe IDs \\
+\midrule
+G32 & 4 & 39 & 390 / 390 & 5 1 2 3 4 5 \dots 1 2 3 \\
+G25 & 19 & 39 & 390 / 390 & same \\
+G10 & 12 & 39 & 390 / 390 & same \\
+G12 & 16 & 39 & 390 / 390 & same \\
+G13 & 15 & 32 & 319 / 320 & 7 subframes missing during the fade \\
+\bottomrule
+\end{tabular}
+\caption{Navigation decoding over 240~s. TOW runs from 144~690 to 144~918~s in steps of 6~s for all
+satellites.}
+\end{table}
+
+1879 of 1880 words pass parity. The one failure is on G13 inside its fade. I checked the decoded time
+against the recording. The recording starts on Monday 12~October at 16:11:02 UTC, that is 16:11:20 GPS
+time (18 leap seconds), or 144~680~s into GPS week 2440. The first subframe announces 144~690~s for
+the next one, so it starts at 144~684~s, 4.0~s into the file. The decoder places it at 3.9 to 4.0~s.
+The week number in subframe 1 is 392, which is 2440 modulo 1024.
+
+\section{Position}
+\label{sec:pvt}
+
+\subsection{gnss-sdr}
+
+I adapted the course configuration for gnss-sdr 0.0.19: complex \texttt{ibyte} samples at 12~MS/s
+instead of real samples at 8~MS/s, an acquisition false-alarm probability of $10^{-4}$ instead of a
+fixed threshold (with the threshold, false satellites filled the channels), 12 channels and the
+\emph{Single} position mode. It reads the original file directly. gnss-sdr expects $I + jQ$, so the
+Doppler comes out with the wrong sign, but code delays, and so positions, do not depend on it.
+
+gnss-sdr acquires G10, G25, G29 and G32, not G12 or G13. It decodes all five subframes of G10, G25 and
+G32 and nothing from G29, which loses lock. Three satellites with ephemeris are one short of a
+position. G12 and G13 are about 3~dB below the others at acquisition; my guess is that the
+$10^{-4}$ false-alarm setting rejects them, and I have not tested a looser one.
+
+\subsection{My own solver}
+
+\texttt{pvt\_maison.py} computes positions from my tracking and navigation outputs only:
+
+\begin{enumerate}
+\item \textbf{Ephemeris} from subframes 1 to 3 (IS-GPS-200 bit layout) of each satellite.
+\item \textbf{Transmit time} of each code period: TOW of the subframe start, plus 20~ms per bit and
+1~ms per code period, plus the fine code phase from the DLL.
+\item \textbf{Pseudoranges} every second, at a common receive time; any error in that time goes into
+the receiver clock bias.
+\item \textbf{Satellite position} from the Kepler orbit at transmit time, rotated by the Earth's
+rotation during the 67--86~ms of propagation. \textbf{Satellite clock}: $a_{f0}$, $a_{f1}$, $a_{f2}$,
+relativistic term, minus $T_{GD}$.
+\item \textbf{Weighted least squares} for $x$, $y$, $z$ and the receiver clock, weights
+$10^{(C/N_0)/10}$. A satellite is left out while its lock indicator is below 0.6 or its C/N0 below
+33~dB-Hz.
+\item \textbf{Troposphere}: Saastamoinen model. \textbf{Ionosphere}: Klobuchar model. Its
+coefficients are on page 18 of subframe 4, which comes once every 12.5~minutes and was not in these
+4~minutes. Like Pocket SDR, I then use the default coefficients built into RTKLIB (dated 2004).
+\item \textbf{Carrier smoothing} (Hatch filter, up to 100~s): the code pseudorange is averaged with
+the change in range given by the carrier phase, the integral of the tracked Doppler. The filter
+restarts when a satellite loses lock.
+\end{enumerate}
+
+Items 6 and 7 came after a first version without them (table~\ref{tab:var}, first line).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Positions & 234 (one per second), 119 with 5 satellites, 115 with 4 (G13 left out) \\
+Spread & east 5.2 m, north 2.6 m, up 4.4 m (rms); 5.8 m 2D \\
+DOP & HDOP 4.1, VDOP 3.8, PDOP 5.6 \\
+Mean minus reference & about east $-7$ m, north $+1$ m, up $+12$ m; 7 m 2D \\
+\bottomrule
+\end{tabular}
+\caption{Positions from my receiver chain. The reference is the mean of 2524 EliseSDR fixes taken at
+the same window the same day.}
+\label{tab:pvt}
+\end{table}
+
+The geometry is poor: five satellites, all in the half of the sky the window sees, which is why HDOP
+is 4.1. The spread divided by HDOP gives about 1.4~m of error per smoothed pseudorange, against 6~m
+before smoothing. I cannot use the pseudorange residuals to check each satellite: with 4 satellites
+the system has no redundancy, and the residuals are zero.
+
+\subsection{Comparison with Pocket SDR, and what improved my solver}
+
+With the 5° mask, Pocket SDR's 223 positions spread by 7.8~m east, 4.7~m north and 6.7~m up (9.1~m
+2D rms). It uses 5 to 7 satellites against 4 or 5 for me: G15 and G29, both below 10° elevation, are
+in 193 and 187 of its 223 fixes. Its mean is within 1~m of the EliseSDR reference (east $-0.2$,
+north $-0.3$, up $+0.9$~m). This is a consistency check, not an accuracy check: EliseSDR runs the
+Pocket SDR code on Android.
+
+My first solver, without items 6 and 7, was 13~m from both. To find out why, I compared my raw
+pseudoranges with Pocket SDR's, satellite by satellite, after removing the common clock term. They
+agree to within 1~m on average for every satellite, so the offset came from the solver, not from
+the measurements. Pocket SDR applies a Klobuchar model even without page 18, using RTKLIB's default
+coefficients; I applied none. I then tested the remedies proposed in the literature for poor
+geometry and noisy code (table~\ref{tab:var}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Variant & Spread 2D & Spread up & Mean minus Pocket SDR (2D / up) \\
+\midrule
+first version (C/N0 weights only) & 25.9 & 20.3 & 13.2 / $+22.2$ \\
++ elevation weights & 25.8 & 20.2 & 13.9 / $+23.4$ \\
++ Hatch filter & 5.9 & 4.4 & 11.7 / $+22.4$ \\
++ default Klobuchar & 25.9 & 20.3 & 8.7 / $+10.5$ \\
+\textbf{Hatch + Klobuchar (kept)} & \textbf{5.8} & \textbf{4.4} & \textbf{7.3 / $+$10.7} \\
++ height fixed to my own mean & 13.4 & 0.1 & 13.4 / $+22.2$ \\
+Hatch + L1/L2 ionosphere-free & 13.0 & 8.5 & 1.3 / $+5.5$ \\
+\bottomrule
+\end{tabular}
+\caption{Variants of my solver on the same 234 epochs (m). \texttt{pvt\_maison.py --compare}.}
+\label{tab:var}
+\end{table}
+
+Carrier smoothing does the most: the spread drops by a factor of 4. The default Klobuchar model halves
+the offset, mostly in height. Elevation weights change nothing: with 4 or 5 satellites there is
+almost no redundancy to weight. A height constraint only helps if the height comes from elsewhere,
+such as a map; my own mean height reduces the noise but keeps the bias.
+
+\subsection{Ionosphere from L1 and L2}
+
+The course method removes the ionosphere with two frequencies:
+$P_{IF} = (\gamma P_1 - P_2)/(\gamma - 1)$, $\gamma = (f_1/f_2)^2 = 1.647$, with the satellite
+clock taken without $T_{GD}$. I wrote an L2CM tracker for channel~2 (\texttt{l2cm\_aide\_l1.py})
+that leans on the L1 tracking. Both front ends run from the same TCXO, so the L2 Doppler is the L1
+Doppler times $1227.6/1575.42$, and the transmit time decoded on L1 gives the phase of the 20~ms
+L2CM code. Only the small delay of L2 behind L1 remains to be measured. Early, prompt and late
+correlators, one L2CM period (20~ms) each, give it once per second. The five satellites stay tracked
+for 237~s at 34 to 40~dB-Hz. One trap: the squaring FLL can lock 25~Hz off. G10 did, and lost 3.7~dB;
+since both channels share the clock, I keep the frequency offset within $\pm 10$~Hz.
+
+The L1 ionospheric delay $c\,b/(\gamma-1)$, averaged over the capture, is largest on G10, the lowest
+satellite (16~m at 7°), as expected. It also contains a delay common to all satellites (different
+cables and filters on the two channels), which the receiver clock absorbs. But it is noisy: G12 and
+G13, both at 83°, should share the same delay and differ by 8~m, and on G12 the 60~s average still
+wanders over 20~m. The ionosphere does not move that much in 4~minutes. These are errors of my code
+measurements, likely reflections near the window and the separate L1 and L2 antennas, and the
+ionosphere-free combination amplifies them about three times. The result
+(table~\ref{tab:var}, last line) lands 1.3~m from Pocket SDR but spreads over 13~m. Pocket SDR uses
+the same approximate model as my kept variant, so neither result can be called more accurate without
+a surveyed point. I keep Hatch + Klobuchar.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{positions_ours.png}
+\caption{My 234 positions (Hatch filter + Klobuchar), relative to their mean (absolute coordinates left out on purpose).}
+\label{fig:pos}
+\end{figure}
+
+\section{Theory: SNR, C/N0, \texorpdfstring{$E_b/N_0$}{Eb/N0} and Shannon}
+
+Part~6 of the course links the quantities used so far. I checked each on my tracking outputs
+(\texttt{snr\_cn0.py}).
+
+\textbf{SNR before correlation.} C/N0 is a power ratio per hertz. In a band $B$,
+$\text{SNR} = C/N_0 - 10\log_{10} B$. In the 4.2~MHz filter, $10\log_{10} B = 66.2$~dB, so G32 at
+46.8~dB-Hz has an SNR of $-19.4$~dB and G13 $-32.9$~dB. GPS signals are below the noise floor; this
+is why the spectrum of the recording shows only the filter shape.
+
+\textbf{Gain of correlation.} Integrating coherently over $N$ code periods of $T = 1$~ms gives
+$\text{SNR}_N = (C/N_0)\, N T$: $+3$~dB for each doubling, 13~dB from 1 to 20~ms. I measure the SNR as
+$\langle I \rangle^2 / (2\,\mathrm{var}\,Q)$ on prompt sums of $N$~ms, inside a navigation bit, with the
+bit sign removed. The 1~ms point agrees by construction, because my C/N0 estimator uses the same
+formula. The slope is the real test (figure~\ref{fig:snr}). For G32 the measured gain from 1 to 20~ms
+is 13.1~dB, against 13.0 in theory. For G10, G25 and G12 it is 14.1 to 14.5~dB, so the 20~ms
+points sit 1.1 to 1.6~dB above the line. I have not isolated the cause. One candidate is the PLL itself:
+with 20~Hz bandwidth it follows part of the noise in Q below 50~Hz, so Q summed over 20~ms is quieter than
+white noise would be. G13, whose C/N0 varied by 15~dB, falls 1.1~dB below the line.
+
+\textbf{$E_b/N_0$ of the navigation data.} At $R = 50$~bit/s,
+$E_b/N_0 = C/N_0 - 10\log_{10} R = C/N_0 - 17.0$~dB: 29.8~dB for G32, 16.3~dB for G13. For BPSK the
+bit error rate $\tfrac12 \mathrm{erfc}\sqrt{E_b/N_0}$ is below $10^{-19}$ even for G13. The one parity
+error, on G13 at 124~s, does not fit this. The C/N0 was then about 31~dB-Hz, an $E_b/N_0$ of 14~dB,
+where thermal noise predicts about one bit error in $10^{12}$. A more likely cause is a half-cycle slip
+of the Costas PLL, whose phase noise was near 30° at that point: a slip inverts every following bit,
+and the $D_{30}^*$ rule restores the polarity at the next word.
+
+\textbf{Shannon-Hartley.} $C = B \log_2(1 + \text{SNR})$. When $\text{SNR} \ll 1$, this becomes
+$C \approx (C/N_0)/\ln 2$, whatever the bandwidth: 69.5~kbit/s for G32, 3.1~kbit/s for G13. GPS sends
+50~bit/s, 1/1400 of the capacity for G32. The rest of the link budget buys what a navigation signal
+needs: a 1~MHz spreading code for ranging, and a margin that keeps the data readable through
+fades and with small antennas.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+PRN & C/N0 & SNR in 4.2 MHz & SNR 1 ms meas. / th. & SNR 20 ms meas. / th. & $E_b/N_0$ & Capacity \\
+\midrule
+G32 & 46.8 & $-19.4$ & 16.9 / 16.8 & 30.0 / 29.8 & 29.8 & 69.5 kbit/s \\
+G25 & 42.4 & $-23.9$ & 12.4 / 12.4 & 26.5 / 25.4 & 25.4 & 24.8 kbit/s \\
+G10 & 42.3 & $-23.9$ & 12.3 / 12.3 & 26.8 / 25.3 & 25.3 & 24.6 kbit/s \\
+G12 & 38.6 & $-27.6$ & 8.7 / 8.6 & 23.2 / 21.6 & 21.6 & 10.5 kbit/s \\
+G13 & 33.3 & $-32.9$ & 3.8 / 3.3 & 15.2 / 16.3 & 16.3 & 3.1 kbit/s \\
+\bottomrule
+\end{tabular}
+\caption{SNR, $E_b/N_0$ (dB) and Shannon capacity from the measured C/N0 (dB-Hz).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{snr_integration.png}
+\caption{Post-correlation SNR against coherent integration time.}
+\label{fig:snr}
+\end{figure}
+
+\section{Summary and next steps}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Course 5 step & Status & Evidence \\
+\midrule
+Recording & done, L1 + L2, 245 s & 11~996.6 kS/s, both channels \\
+Acquisition & Pocket SDR and my code & same 5 satellites, code phase to 0.1 chip; L2C too \\
+Tracking, Pocket SDR & done, PLL 5--30 Hz & 1 loss at 25--30 Hz, G13 only \\
+Tracking, my code & done & C/N0 within 0.3 dB of Pocket SDR \\
+Navigation & done & 1879/1880 words, TOW checked \\
+Position, gnss-sdr & no fix & ephemeris for 3 satellites \\
+Position, Pocket SDR & 223 fixes, mask 5° & 9.1 m rms; at 15° GDOP 412, all rejected \\
+Position, my code & done & 234 fixes, 5.8 m rms, about 7 m from reference \\
+Ionosphere L1/L2 & L2CM tracked & works, but too noisy to beat the model \\
+SNR theory & done & integration gain within 0.1 dB on G32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Next:
+\begin{enumerate}
+\item a surveyed reference point, to tell which ionosphere correction is more accurate;
+\item smooth the L1/L2 delay with the carrier phase of both channels, and record at 4~MS/s (integer
+divider, 24/6) to make the files and the processing three times lighter;
+\item rerun gnss-sdr with a looser false-alarm probability to get G12 and G13;
+\item a recording longer than 12.5~minutes, to read the broadcast Klobuchar coefficients instead of
+the 2004 defaults.
+\end{enumerate}
+
+\section*{Files}
+\sloppy
+Commands, code and results of each step:
+\texttt{projet\_m2/05\_acquisition\_poursuite\_pvt/} (\texttt{2\_acquisition\_pocketsdr},
+\texttt{3\_poursuite\_pocketsdr}, \texttt{3b\_poursuite\_maison}, \texttt{5\_position\_gnss\_sdr},
+\texttt{5b\_position\_maison}, \texttt{6\_theorie\_snr\_cn0}) and \texttt{experiments/261012\_L1L2\_12MHz}.
+MATLAB/Octave receiver: \texttt{software/signal\_processing/matlab/} (\texttt{read\_gnss.m},
+\texttt{acquire\_l1ca.m}, \texttt{track\_l1ca.m}, \texttt{nav\_l1ca.m}). Figures of this report:
+\texttt{make\_figures\_en.py}, next to this file.
+
+\end{document}

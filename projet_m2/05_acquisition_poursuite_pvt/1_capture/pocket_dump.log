@@ -1,0 +1,9 @@
+ TIME(s)    CH1:IQ(B)    CH2:IQ(B) RATE(Ks/s)
+    90.0   2157969408   2157969408    11988.2
+PROG = pocket_dump
+TIME = 2026/10/11 14:52:27.220
+FMT  = INT8X2
+F_S  = 12
+F_LO = 1575.42
+IQ   = 2
+BITS = 2

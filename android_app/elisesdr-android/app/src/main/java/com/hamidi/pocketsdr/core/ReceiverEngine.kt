@@ -35,7 +35,7 @@ import java.util.Locale
 object ReceiverEngine {
     private const val TAG = "ReceiverEngine"
     private const val PSD_POINTS = 256
-    private const val POLL_MS = 500L
+    private const val POLL_MS = 250L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _state = MutableStateFlow(ReceiverUiState())
@@ -48,12 +48,29 @@ object ReceiverEngine {
 
     fun clearTrack() { _track.value = emptyList() }
 
+    /** Source of the last track point, shown on the map: "RTK FIX", "RTK FLOAT" or "Point position". */
+    private val _trackSource = MutableStateFlow("")
+    val trackSource: StateFlow<String> = _trackSource.asStateFlow()
+
     private fun appendTrack(pvt: PvtSolution?) {
         if (pvt == null || !pvt.hasFix || pvt.time.isEmpty()) return
         val last = _track.value.lastOrNull()
         if (last != null && last.time == pvt.time) return
-        val p = TrackPoint(pvt.time, pvt.latDeg, pvt.lonDeg, pvt.heightM, pvt.nsUsed)
+        // Map, run (distance, speed) and GPX use the RTK position when RTK runs in FIX or FLOAT with recent
+        // base data: outdoors on 2026-10-13 the float solution spread ~0.25 m against ~7.6 m for the point
+        // position, which made the track wander and the run distance grow while standing still.
+        // Speed stays the Doppler velocity of the point solution (precise to ~0.1 m/s).
+        val rtk = RtkEngine.state.value
+        val st = rtk.status
+        val useRtk = rtk.running && (st.stat == RtkQuality.FIX || st.stat == RtkQuality.FLOAT) &&
+                     st.latDeg != 0.0 && st.ageSec < 10.0
+        val p = if (useRtk) TrackPoint(pvt.time, st.latDeg, st.lonDeg, st.heightM, st.ns,
+                                       pvt.velEnu?.get(0), pvt.velEnu?.get(1))
+                else TrackPoint(pvt.time, pvt.latDeg, pvt.lonDeg, pvt.heightM, pvt.nsUsed,
+                                pvt.velEnu?.get(0), pvt.velEnu?.get(1))
+        _trackSource.value = if (useRtk) "RTK " + RtkQuality.label(st.stat) else "Point position"
         _track.value = (_track.value + p).takeLast(MAX_TRACK)
+        RunEngine.onFix(p)
     }
 
     /** Writes the trajectory as GPX 1.1 in the output directory and returns the file. */
@@ -77,6 +94,10 @@ object ReceiverEngine {
         return f
     }
 
+    /** Signals per RF channel for the last start, shown on the Device screen. */
+    @Volatile var lastRfchInfo: String = ""
+        private set
+
     private var connection: UsbDeviceConnection? = null
     private var pollJob: Job? = null
     private var initialized = false
@@ -85,8 +106,41 @@ object ReceiverEngine {
     fun outputDir(ctx: Context): File =
         File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "EliseSDR").apply { mkdirs() }
 
-    fun confFiles(ctx: Context): List<String> =
-        ctx.assets.list("conf")?.filter { it.endsWith(".conf") }?.sorted() ?: emptyList()
+    /** Device configs imported by the user ("Open a config file…"), kept between sessions. */
+    fun userConfDir(ctx: Context): File = File(ctx.filesDir, "userconf").apply { mkdirs() }
+
+    /** Bundled configs (assets/conf) and imported ones; an imported config replaces a bundled one of the same name. */
+    fun confFiles(ctx: Context): List<String> {
+        val bundled = ctx.assets.list("conf")?.filter { it.endsWith(".conf") } ?: emptyList()
+        val user = userConfDir(ctx).list()?.filter { it.endsWith(".conf") } ?: emptyList()
+        return (bundled + user).distinct().sorted()
+    }
+
+    /** Text of a config: imported copy first, otherwise the bundled one; null if not found. */
+    fun confText(ctx: Context, name: String): String? {
+        val f = File(userConfDir(ctx), name)
+        return if (f.isFile) f.readText()
+               else runCatching { ctx.assets.open("conf/$name").bufferedReader().use { it.readText() } }.getOrNull()
+    }
+
+    /**
+     * Imports a Pocket SDR device config chosen by the user. Returns the saved name, or throws
+     * IllegalArgumentException with a message for the user if the file is not a usable config.
+     */
+    fun importConf(ctx: Context, fileName: String, text: String): String {
+        require(text.length < 200_000) { "Not a config file (too large)" }
+        val los = Signals.confLo(text)
+        require(los.isNotEmpty()) { "Not a Pocket SDR config: no [CH1] section with NDIV / RDIV" }
+        val base = fileName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "imported" }
+        val name = if (base.endsWith(".conf")) base else "$base.conf"
+        File(userConfDir(ctx), name).writeText(text)
+        return name
+    }
+
+    /** PLL ceiling: L2CM integrates 20 ms and a loop is stable only for Bn x T <= 0.25, so Bn <= 12.5 Hz.
+     *  With 20 Hz (Bn x T = 0.4) Pocket SDR lost L2CM every 2 to 3 s; with 10 Hz it held 8 satellites for 190 s
+     *  (capture of 2026-10-12). The bandwidth is global, so L1 runs at 10 Hz too. */
 
     suspend fun start(ctx: Context, device: UsbDevice, settings: AppSettings): Boolean =
         withContext(Dispatchers.Default) {
@@ -101,10 +155,22 @@ object ReceiverEngine {
             NativeSdr.nativeSetOption("max_dop", settings.maxDopplerHz)
             NativeSdr.nativeSetOption("el_mask", settings.elMaskDeg)
             NativeSdr.nativeSetOption("epoch", settings.pvtIntervalSec)
+            NativeSdr.nativeSetOption("smooth", settings.codeSmoothSec)
             NativeSdr.nativeSetOption("b_pll", settings.pllBwHz)
             NativeSdr.nativeSetOption("b_fll_w", settings.fllWideHz)
             NativeSdr.nativeSetOption("b_fll_n", settings.fllNarrowHz)
             NativeSdr.nativeSetOption("b_dll", settings.dllBwHz)
+            if (settings.labParams.isNotEmpty()) AlgoLab.apply(AlgoLab.decode(settings.labParams), "Saved lab")
+            else AlgoLab.apply(AlgoLab.DEFAULT + mapOf(
+                "b_pll" to settings.pllBwHz, "b_fll_w" to settings.fllWideHz, "b_fll_n" to settings.fllNarrowHz,
+                "b_dll" to settings.dllBwHz, "el_mask" to settings.elMaskDeg, "max_dop" to settings.maxDopplerHz,
+            ), "Settings")
+            // no global loop band-width cap: sdr_ch.c caps each channel at Bn x T <= 0.2 (10 Hz
+            // for the 20 ms L2CM), so the 1 ms L1 C/A keeps the requested PLL band-width
+            val pll0 = if (settings.labParams.isNotEmpty()) AlgoLab.decode(settings.labParams)["b_pll"] ?: settings.pllBwHz
+                       else settings.pllBwHz
+            LoopTuner.reset(pll0, settings.autoLoops)
+            InterferenceAnalyzer.reset(settings.ifmNotch, settings.ifmBlank)
 
             val conn = UsbFrontEnd(ctx).open(device)
             if (conn == null) {
@@ -119,10 +185,36 @@ object ReceiverEngine {
                 fail("Select at least one signal")
                 return@withContext false
             }
+            // refuse configurations whose channels do not fit in RAM (the phone would freeze,
+            // then Android kills the app): e.g. L2CL alone at 24 MS/s needs ~30 GB
+            val fs = Signals.confFs(settings.confFile)
+            val needMB = Signals.channelMemoryBytes(settings.signals, fs) / 1e6
+            val mi = android.app.ActivityManager.MemoryInfo()
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+            val budgetMB = minOf(mi.availMem / 2e6, 1500.0)
+            Log.i(TAG, "channel memory estimate %.0f MB (budget %.0f MB, fs %.0f MHz)".format(needMB, budgetMB, fs / 1e6))
+            if (needMB > budgetMB) {
+                closeUsb()
+                val worst = settings.signals.maxByOrNull { Signals.channelMemoryBytes(listOf(it), fs) } ?: ""
+                fail("Not enough memory: %s at %.0f MHz needs ~%.0f MB (max %.0f MB). ".format(
+                        settings.signals.joinToString("+"), fs / 1e6, needMB, budgetMB) +
+                     (if (worst == "L2CL") "L2CL (1.5 s code) cannot be acquired alone: use L2CM. "
+                      else "Remove $worst or ") + "use a lower sampling rate conf.")
+                return@withContext false
+            }
             val conf = if (settings.confFile.isNotEmpty()) copyConf(ctx, settings.confFile) else ""
             val (types, paths) = outputs(ctx, settings)
+            // RF channel of each signal from the LO of each channel in the conf file
+            val los = if (conf.isNotEmpty()) Signals.confLo(File(conf).readText()) else emptyList()
+            val rfch = if (los.isNotEmpty() && !settings.extraOpt.contains("-RFCH"))
+                           Signals.rfchOptions(settings.signals, los) else ""
+            lastRfchInfo = if (los.isEmpty()) "" else los.mapIndexed { i, lo ->
+                val sig = settings.signals.filter { id -> Signals.freqHz[id]?.let { kotlin.math.abs(it - lo) < Signals.RFCH_TOL_HZ } == true }
+                "CH${i + 1} %.2f MHz: %s".format(lo / 1e6, if (sig.isEmpty()) "no selected signal" else sig.joinToString(" "))
+            }.joinToString(" · ")
             val opt = buildString {
                 if (settings.fastAcq) append("-FAST_SRCH ")
+                append(rfch).append(' ')
                 append(settings.extraOpt.trim())
             }.trim()
 
@@ -146,7 +238,8 @@ object ReceiverEngine {
         pollJob = null
         NativeSdr.nativeStop()
         closeUsb()
-        _state.update { it.copy(state = ReceiverState.IDLE, message = "") }
+        // keep a start error visible on the Device screen (the service stops right after it)
+        _state.update { if (it.state == ReceiverState.ERROR) it else it.copy(state = ReceiverState.IDLE, message = "") }
     }
 
     fun setGain(ch: Int, gain: Int) {
@@ -158,18 +251,29 @@ object ReceiverEngine {
         pollJob = scope.launch {
             val t0 = System.currentTimeMillis()
             var tick = 0
+            var receivedMB = 0.0
+            var tPrev = t0
             while (isActive) {
                 when (NativeSdr.nativeGetState()) {
                     0 -> { _state.update { it.copy(state = ReceiverState.IDLE) }; break }
                     2 -> { _state.update { it.copy(state = ReceiverState.FINISHED) }; break }
                 }
-                val rf = RfInfo.from(NativeSdr.nativeGetRfInfo())
+                val now = System.currentTimeMillis()
+                val rf0 = RfInfo.from(NativeSdr.nativeGetRfInfo())
+                receivedMB += rf0.rateMBs * (now - tPrev) / 1000.0
+                tPrev = now
+                val rf = rf0.copy(totalMB = receivedMB)
                 val chs = ChannelStatus.parseAll(NativeSdr.nativeGetChannels())
                     .sortedWith(compareBy({ it.system }, { it.sat }, { it.sig }))
+                if (tick % 2 == 0) LoopTuner.update(chs)?.let { (pll, fw, fn) ->
+                    NativeSdr.nativeSetOption("b_pll", pll)
+                    NativeSdr.nativeSetOption("b_fll_w", fw)
+                    NativeSdr.nativeSetOption("b_fll_n", fn)
+                    Log.i(TAG, "auto loops: PLL $pll FLL $fw/$fn Hz")
+                }
                 val pvt = PvtSolution.parse(NativeSdr.nativeGetPvt())
                 appendTrack(pvt)
-                // spectra are heavier: refresh every second
-                val views = if (tick % 2 == 0) {
+                val views = if (true) {
                     (1..rf.nrfch).map { ch ->
                         RfChannelView(
                             index = ch,
@@ -181,6 +285,7 @@ object ReceiverEngine {
                         )
                     }
                 } else _state.value.rfViews
+                if (tick % 4 == 0) InterferenceAnalyzer.analyze(views, rf.fs, chs)
                 _state.update {
                     it.copy(
                         state = ReceiverState.RUNNING, rf = rf, channels = chs, pvt = pvt,
@@ -213,9 +318,7 @@ object ReceiverEngine {
     private fun copyConf(ctx: Context, name: String): String {
         val out = File(ctx.filesDir, "conf/$name")
         out.parentFile?.mkdirs()
-        ctx.assets.open("conf/$name").use { input ->
-            out.outputStream().use { input.copyTo(it) }
-        }
+        out.writeText(confText(ctx, name) ?: throw java.io.FileNotFoundException("config not found: $name"))
         return out.absolutePath
     }
 

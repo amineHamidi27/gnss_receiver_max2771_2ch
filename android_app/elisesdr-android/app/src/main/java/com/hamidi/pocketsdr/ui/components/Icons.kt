@@ -45,6 +45,11 @@ object SdrIcons {
     val Map = stroke("map",
         "M9,4l-6,2v14l6,-2 6,2 6,-2V4l-6,2z",
         "M9,4v14M15,6v14")
+    val Rtk = stroke("rtk",
+        "M12,10a2,2 0 1 1 0,4a2,2 0 1 1 0,-4z",
+        "M7.8,7.8a6,6 0 0 0 0,8.4M16.2,7.8a6,6 0 0 1 0,8.4",
+        "M5,5a10,10 0 0 0 0,14M19,5a10,10 0 0 1 0,14")
+    val Back = stroke("back", "M15,5l-7,7 7,7")
     val ChevronDown = stroke("chevron", "M6,9l6,6 6,-6")
     val Download = stroke("download", "M12,4v11M7,10l5,5 5,-5M5,20h14")
     val Folder = stroke("folder", "M3,7a2,2 0 0 1 2,-2h4l2,2h8a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2z")

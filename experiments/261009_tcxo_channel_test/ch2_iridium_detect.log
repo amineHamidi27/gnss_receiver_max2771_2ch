@@ -1,0 +1,13 @@
+### IRIDIUM DETECT ch2_iridium.bin ###
+  fs=24.0 MHz  F_LO=1621.25 MHz  bande analysee 1609.3..1633.2 MHz  (spectre inverse)
+  175616 trames x 0.17 ms = 29.97 s analysees
+  plancher median = 34.2 dB, pente dans la bande Iridium = 10.1 dB   seuil = plancher local +8.0 dB
+
+  bursts detectes (bande Iridium) : 22  dont duree plausible Iridium (1-100 ms) : 1
+   t(s)   duree(ms)   freq(MHz)   SNR(dB)
+   21.958    50.35    1624.648    21.0
+
+=== VERDICT ===
+  -> Quelques bursts (1) : possible Iridium faible, ou interferer. Augmenter --dur, verifier antenne/ciel.
+
+  spectrogramme -> experiments/261009_tcxo_channel_test/ch2_iridium_detect.png

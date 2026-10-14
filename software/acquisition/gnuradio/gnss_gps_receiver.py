@@ -208,8 +208,8 @@ class gnss_gps_receiver(gr.top_block, Qt.QWidget):
         ##################################################
         # Connections
         ##################################################
-        self.msg_connect((self.gnss_nav_message_decoder_0, 'ephemeris'), (self.gnss_pvt_satellite_0, 'ephemeris'))
         self.msg_connect((self.gnss_nav_message_decoder_0, 'clock'), (self.gnss_pvt_satellite_0, 'clock'))
+        self.msg_connect((self.gnss_nav_message_decoder_0, 'ephemeris'), (self.gnss_pvt_satellite_0, 'ephemeris'))
         self.connect((self.blocks_file_source_0, 0), (self.blocks_interleaved_char_to_complex_0, 0))
         self.connect((self.blocks_interleaved_char_to_complex_0, 0), (self.rational_resampler_xxx_0, 0))
         self.connect((self.blocks_throttle_0, 0), (self.gnss_acquisition_and_tracking_0, 0))

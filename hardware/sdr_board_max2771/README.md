@@ -26,6 +26,7 @@ Carte GNSS 2 canaux conçue sous KiCad autour de deux **MAX2771** et d'un **Cypr
 | `kicad/3dModel/` | Modèles 3D STEP |
 | `kicad/fabrication/gerber/` | Gerber + perçages envoyés au fabricant |
 | `kicad/fabrication/*_report.txt` | Derniers rapports DRC / ERC |
+| `enclosure/` | Boîtier imprimable 3D (STL + script paramétrique) |
 
 Les chemins des modèles 3D utilisent `${KIPRJMOD}` : le projet s'ouvre depuis n'importe quel emplacement.
 

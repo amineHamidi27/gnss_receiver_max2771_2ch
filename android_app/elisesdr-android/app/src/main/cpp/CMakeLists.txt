@@ -60,6 +60,10 @@ add_library(rtk STATIC
     ${TP}/rtklib/rtklib_wrap.c)
 target_include_directories(rtk PUBLIC ${RTK})
 target_compile_definitions(rtk PUBLIC SVR_REUSEADDR TRACE)
+# single-point positioning: GPS-Galileo offset held near 0 so that 4 satellites suffice (pntpos.c)
+target_compile_definitions(rtk PRIVATE ELISESDR_ISB_CONSTRAINT)
+# single-point positioning: group delay scaled to the frequency of the pseudorange (L2/L5/G2/E5 in the L1 slot)
+target_compile_definitions(rtk PRIVATE ELISESDR_TGD_FREQ)
 target_compile_options(rtk PRIVATE -std=gnu99 -w)
 
 # ---- PocketFFT --------------------------------------------------------------
@@ -82,6 +86,8 @@ target_compile_options(pocketsdr PRIVATE -Wno-unused-parameter -w)
 if(ANDROID)
     target_compile_definitions(pocketsdr PUBLIC ANDROID)
 endif()
+# per-epoch RTK hook (rtk_engine.c) and IF interference hook (ifm.c), Android and Linux desktop
+target_compile_definitions(pocketsdr PUBLIC ELISESDR_HOOKS)
 # SIMD: NEON on arm64 (Pocket SDR already ships NEON kernels),
 # AVX2 on x86_64 host builds, generic C otherwise.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
@@ -98,15 +104,39 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT ANDROID)
 endif()
 
 # ---- JNI bridge -------------------------------------------------------------
-add_library(pocketsdr_jni SHARED pocketsdr_jni.c)
+add_library(pocketsdr_jni SHARED pocketsdr_jni.c rtk_engine.c ifm.c iridium_bursts.c)
 target_link_libraries(pocketsdr_jni PRIVATE pocketsdr)
 if(ANDROID)
     find_library(log-lib log)
     target_link_libraries(pocketsdr_jni PRIVATE ${log-lib})
 else()
-    # Host build (CI / syntax check only)
+    # Host build: Linux desktop app (linux_app/elisesdr-desktop)
     find_package(JNI REQUIRED)
     target_include_directories(pocketsdr_jni PRIVATE ${JNI_INCLUDE_DIRS})
     find_package(Threads REQUIRED)
     target_link_libraries(pocketsdr_jni PRIVATE Threads::Threads m)
+endif()
+
+# ---- Iridium voice (optional) -----------------------------------------------
+# libir77voice.so: osmo-ir77 AMBE vocoder (AGPL-3.0-or-later) + JNI for AmbeDecoder.kt.
+# Separate library so that it can be left out: -DIRIDIUM_VOICE=OFF (release builds can disable it,
+# see app/build.gradle.kts and README_voice.md). AMBE is DVSI-patented.
+option(IRIDIUM_VOICE "Build the Iridium AMBE vocoder (libir77voice)" ON)
+if(IRIDIUM_VOICE)
+    set(IR77 ${TP}/osmo-ir77/codec)
+    add_library(ir77voice SHARED
+        native-lib.cpp ir77_voice.c
+        ${IR77}/ambe.c ${IR77}/ecc.c ${IR77}/frame.c ${IR77}/math.c
+        ${IR77}/synth.c ${IR77}/tables.c ${IR77}/tone.c)
+    target_include_directories(ir77voice PRIVATE ${IR77} ${CMAKE_CURRENT_SOURCE_DIR})
+    set_source_files_properties(
+        ${IR77}/ambe.c ${IR77}/ecc.c ${IR77}/frame.c ${IR77}/math.c
+        ${IR77}/synth.c ${IR77}/tables.c ${IR77}/tone.c
+        PROPERTIES COMPILE_OPTIONS "-w")
+    if(ANDROID)
+        target_link_libraries(ir77voice PRIVATE m)
+    else()
+        target_include_directories(ir77voice PRIVATE ${JNI_INCLUDE_DIRS})
+        target_link_libraries(ir77voice PRIVATE m)
+    endif()
 endif()

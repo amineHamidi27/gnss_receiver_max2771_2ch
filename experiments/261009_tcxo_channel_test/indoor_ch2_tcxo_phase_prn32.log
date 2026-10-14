@@ -1,0 +1,8 @@
+  acquisition locale : pic/moyenne = 7, Doppler -1404 Hz, code à l'échantillon 2712
+PRN 32  Doppler -1404 Hz  signe porteuse -1 code +1  durée 8.0 s
+  amplitude prompt : SNR(1 ms) = 10.3 dB
+  dérive de fréquence (fit) : +96.34 Hz/s
+  phase résiduelle rms      : 518.8 deg   (bon : < 10 deg ; PLL décroche vers 20-30 deg)
+  sauts de phase > 60 deg en 1 ms : 307
+  PLI d'une PLL idéale 10 Hz : 0.18   (seuil Pocket SDR 0.25, verrouillé ≈ 0.8-1)
+  figure : experiments/261009_tcxo_channel_test/indoor_ch2_tcxo_phase_prn32.png

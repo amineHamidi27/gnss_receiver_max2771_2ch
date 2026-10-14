@@ -39,6 +39,13 @@
 #define NX          (4+4)       /* # of estimated parameters */
 #endif
 #define MAXITR      10          /* max number of iteration for point pos */
+#define ISB_GAL_STD 10.0        /* EliseSDR: std of the GPS-Galileo offset prior (m) */
+#define ISB_GAL_STD_HOLD 3.0    /* EliseSDR: std of the held GPS-Galileo offset (m) */
+
+#ifdef ELISESDR_ISB_CONSTRAINT
+static double isb_gal_hold=0.0; /* last GPS-Galileo offset estimated with >= 6 satellites (m) */
+static int isb_gal_valid=0, isb_gal_obs=0;
+#endif
 #define ERR_ION     5.0         /* ionospheric delay Std (m) */
 #define ERR_TROP    3.0         /* tropspheric delay Std (m) */
 #define ERR_SAAS    0.3         /* Saastamoinen model error Std (m) */
@@ -139,6 +146,36 @@ static double prange(const obsd_t *obs, const nav_t *nav, const prcopt_t *opt,
     else { /* single-freq (L1/E1/B1) */
         *var=SQR(ERR_CBIAS);
         
+#ifdef ELISESDR_TGD_FREQ
+        /* EliseSDR: the L1 slot may hold an L2/L5/G2/E5 pseudorange (Pocket SDR update_sol()
+           uses the first available frequency). The broadcast group delay is given for the
+           reference frequency and scales with 1/f^2: L2C needs gamma*TGD, not TGD (0.65*TGD,
+           up to ~2 m, of error otherwise). BeiDou B2I/B2a have their own TGD. */
+        if (sys==SYS_GPS||sys==SYS_QZS||sys==SYS_GLO||sys==SYS_GAL||sys==SYS_CMP) {
+            double f=sat2freq(sat,obs->code[0],nav),fr;
+            if (sys==SYS_CMP) {
+                if (obs->code[0]==CODE_L7I) return P1-gettgd(sat,nav,1); /* TGD_B2I */
+                if (obs->code[0]==CODE_L5D||obs->code[0]==CODE_L5P||obs->code[0]==CODE_L5X) {
+                    return P1-gettgd(sat,nav,3);                           /* TGD_B2ap */
+                }
+                if (obs->code[0]==CODE_L6I) return P1;                     /* B3I: reference */
+            }
+            else {
+                fr=sys==SYS_GLO?sat2freq(sat,CODE_L1C,nav):FREQ1;
+                if (f>0.0&&fr>0.0&&fabs(f-fr)>1e3) {
+                    double s=SQR(fr/f);
+                    if (sys==SYS_GLO) {
+                        gamma=SQR(FREQ1_GLO/FREQ2_GLO);
+                        return P1-s*gettgd(sat,nav,0)/(gamma-1.0);
+                    }
+                    if (sys==SYS_GAL) { /* E5a: BGD_E1E5a, E5b: BGD_E1E5b */
+                        return P1-s*gettgd(sat,nav,fabs(f-FREQ5)<1e3?0:1);
+                    }
+                    return P1-s*gettgd(sat,nav,0); /* GPS/QZS L2/L5: (f1/f)^2*TGD */
+                }
+            }
+        }
+#endif
         if (sys==SYS_GPS||sys==SYS_QZS) { /* L1 */
             b1=gettgd(sat,nav,0); /* TGD (m) */
             return P1-b1;
@@ -332,6 +369,10 @@ static int rescode(int iter, const obsd_t *obs, int n, const double *rs,
         trace(4,"sat=%2d azel=%5.1f %4.1f res=%7.3f sig=%5.3f\n",obs[i].sat,
               azel[i*2]*R2D,azel[1+i*2]*R2D,resp[i],sqrt(var[nv-1]));
     }
+#ifdef ELISESDR_ISB_CONSTRAINT
+    int nsat=nv,nsys=0;
+    for (i=0;i<NX-3;i++) nsys+=mask[i];
+#endif
     /* constraint to avoid rank-deficient */
     for (i=0;i<NX-3;i++) {
         if (mask[i]) continue;
@@ -339,6 +380,24 @@ static int rescode(int iter, const obsd_t *obs, int n, const double *rs,
         for (j=0;j<NX;j++) H[j+nv*NX]=j==i+3?1.0:0.0;
         var[nv++]=0.01;
     }
+#ifdef ELISESDR_ISB_CONSTRAINT
+    /* EliseSDR: soft constraint on the GPS-Galileo receiver clock offset, so that 4 satellites of
+       both systems give a position instead of 5 (losing one of 5 satellites no longer drops the
+       fix). The offset is stable for one front-end (L1 C/A and E1 on the same frequency): it is
+       held at the last value estimated with >= 6 satellites, or near 0 (GPS-Galileo time offset,
+       a few ns) before any. Added only when the satellites are too few to estimate the offset
+       (with enough satellites the solution is the original one), and only when GPS is used too,
+       so that at most 3 absent-system rows + this one fit in the n+4 rows allocated by estpos(). */
+    /* enough satellites: the offset is estimated freely (original RTKLIB behaviour). It is kept
+       only with at least one redundant satellite, so that valsol() (chi-square) can reject a bad
+       epoch before it is held */
+    isb_gal_obs=mask[0]&&mask[2]&&nsat>=4+nsys;
+    if (mask[0]&&mask[2]&&nsat<3+nsys) {
+        v[nv]=(isb_gal_valid?isb_gal_hold:0.0)-x[5];
+        for (j=0;j<NX;j++) H[j+nv*NX]=j==5?1.0:0.0;
+        var[nv++]=SQR(isb_gal_valid?ISB_GAL_STD_HOLD:ISB_GAL_STD);
+    }
+#endif
     return nv;
 }
 /* validate solution ---------------------------------------------------------*/
@@ -428,6 +487,9 @@ static int estpos(const obsd_t *obs, int n, const double *rs, const double *dts,
             
             /* validate solution */
             if ((stat=valsol(azel,vsat,n,opt,v,nv,NX,msg))) {
+#ifdef ELISESDR_ISB_CONSTRAINT
+                if (isb_gal_obs) {isb_gal_hold=x[5]; isb_gal_valid=1;}
+#endif
                 sol->stat=opt->sateph==EPHOPT_SBAS?SOLQ_SBAS:SOLQ_SINGLE;
             }
             free(v); free(H); free(var);

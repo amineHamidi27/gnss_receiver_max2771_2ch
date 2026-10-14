@@ -35,6 +35,7 @@
 double sdr_epoch     = SDR_EPOCH;
 double sdr_lag_epoch = LAG_EPOCH;
 double sdr_el_mask   = EL_MASK;
+double sdr_smooth    = 0.0;       // EliseSDR: code smoothing by carrier (Hatch filter), length (s), 0 = off
 static const int systems[] = {
     SYS_GPS, SYS_GLO, SYS_GAL, SYS_QZS, SYS_CMP, SYS_IRN, SYS_SBS, 0
 };
@@ -739,13 +740,47 @@ void sdr_pvt_free(sdr_pvt_t *pvt)
     sdr_free(pvt);
 }
 
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+// per-epoch hook (observations, navigation data, single-point solution),
+// defined by the Android app for RTK; weak so that the core builds without it
+extern void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav,
+    const sol_t *sol) __attribute__((weak));
+#endif
+
 // initialize epoch time and cycle ---------------------------------------------
 static void init_epoch(sdr_pvt_t *pvt, int64_t ix, sdr_ch_t *ch)
 {
-    if (!ch->week) return;
-    double tow = floor(ch->tow * 1e-3 / sdr_epoch) * sdr_epoch + sdr_epoch;
-    pvt->time = gpst2time(ch->week, tow);
-    pvt->ix = ix + ROUND((tow - ch->tow * 1e-3 - 0.07) / SDR_CYC);
+    int week = ch->week;
+    double tow_ch = ch->tow * 1e-3; // signal time of the channel (s, GPST time of week)
+    
+    if (!week) {
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+        // EliseSDR: GLONASS alone gives only the time of day (no week), so the epoch never
+        // started without a GPS/Galileo/BeiDou satellite. Take the date from the system
+        // clock (NTP, error << 12 h) and the time from GLONASS. ch->tow of a GLONASS channel
+        // is already GLONASS time + GPST_UTC (decode_glo_str), i.e. GPST + 3 h: GPST time
+        // of day = ch->tow - 3 h. The 100 ms ambiguity of the GLONASS pseudoranges is then
+        // resolved as usual in gen_prng() (tow_v = 2).
+        if (ch->sat[0] != 'R' || ch->tow_v <= 0 || ch->tow < 0 || ch->nav->fsync <= 0) {
+            return;
+        }
+        gtime_t now_gpst = utc2gpst(timeget()); // system clock (UTC) -> GPST
+        double tow_now = time2gpst(now_gpst, &week);
+        double tod = fmod(tow_ch - 10800.0 + 86400.0, 86400.0);
+        tow_ch = floor(tow_now / 86400.0) * 86400.0 + tod;
+        if (tow_ch - tow_now >  43200.0) tow_ch -= 86400.0; // around midnight
+        if (tow_ch - tow_now < -43200.0) tow_ch += 86400.0;
+        if (tow_ch < 0.0) {week--; tow_ch += 604800.0;}
+        if (tow_ch >= 604800.0) {week++; tow_ch -= 604800.0;}
+        sdr_log(3, "$LOG,%.3f,%s,%s,%d,EPOCH FROM GLONASS (week %d, tow %.3f)",
+            ch->time, ch->sat, ch->sig, ch->prn, week, tow_ch);
+#else
+        return;
+#endif
+    }
+    double tow = floor(tow_ch / sdr_epoch) * sdr_epoch + sdr_epoch;
+    pvt->time = gpst2time(week, tow);
+    pvt->ix = ix + ROUND((tow - tow_ch - 0.07) / SDR_CYC);
     pvt->ix = (pvt->ix / 20) * 20; // round by 20 ms
 }
 
@@ -1077,6 +1112,46 @@ static void update_azel(const nav_t *nav, const sol_t *sol, ssat_t *ssat)
     }
 }
 
+// carrier smoothing of the L1 pseudoranges used for the point position (EliseSDR) ----
+// Hatch filter: Ps = P / n + (n - 1) / n * (Ps_prev + lambda * (L - L_prev)), n <= sdr_smooth / sdr_epoch.
+// Applied only to the copy of the observations given to pntpos(): the raw observations (log, RTCM,
+// RTK) are not changed. Restart on a cycle slip or unknown half cycle (LLI), a gap, a change of
+// signal, or a code/carrier jump (e.g. the 20 ms pseudorange step when the TOW is corrected).
+// Test on the capture of 2026-10-12: 2D spread 25.9 m -> 5.9 m (own solver, 100 s);
+// gnss-sdr with carrier smoothing: 11.3 m -> 8.1 m.
+static void smooth_obs(obsd_t *obs, int n, const nav_t *nav)
+{
+    static double Ps[MAXSAT], Pr[MAXSAT], Lr[MAXSAT], ns[MAXSAT];
+    static gtime_t ts[MAXSAT];
+    static uint8_t cs[MAXSAT];
+    int nmax = (int)(sdr_smooth / (sdr_epoch > 0.0 ? sdr_epoch : 1.0) + 0.5);
+    
+    for (int i = 0; i < n; i++) {
+        obsd_t *d = obs + i;
+        int k = d->sat - 1;
+        double lam = CLIGHT / sat2freq(d->sat, d->code[0], nav);
+        if (k < 0 || k >= MAXSAT) continue;
+        if (nmax <= 1 || d->P[0] == 0.0 || d->L[0] == 0.0 || !(lam > 0.0 && lam < 1.0)) {
+            ns[k] = 0.0;
+            continue;
+        }
+        double dt = timediff(d->time, ts[k]);
+        double dL = lam * (d->L[0] - Lr[k]);
+        int reset = ns[k] <= 0.0 || (d->LLI[0] & 3) || cs[k] != d->code[0] ||
+                    dt <= 0.0 || dt > 1.5 * sdr_epoch + 0.5 ||
+                    fabs((d->P[0] - Pr[k]) - dL) > 30.0;
+        double P = d->P[0];
+        if (reset) {
+            ns[k] = 1.0; Ps[k] = P;
+        } else {
+            if (ns[k] < nmax) ns[k] += 1.0;
+            Ps[k] = P / ns[k] + (ns[k] - 1.0) / ns[k] * (Ps[k] + dL);
+        }
+        Pr[k] = P; Lr[k] = d->L[0]; ts[k] = d->time; cs[k] = d->code[0];
+        d->P[0] = Ps[k];
+    }
+}
+
 // update PVT solution ---------------------------------------------------------
 static void update_sol(sdr_pvt_t *pvt)
 {
@@ -1097,10 +1172,31 @@ static void update_sol(sdr_pvt_t *pvt)
     // delete duplicated L1 obs data
     for (int i = 0; i < pvt->obs->n && nobs < MAXSAT; i++) {
         int sat = pvt->obs->data[i].sat;
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+        // EliseSDR: a satellite tracked only on L2/L5 (e.g. GLONASS G2 or GPS L2C on a
+        // low-band RF channel) has no L1 pseudorange; use its first available frequency in
+        // the L1 slot, with its signal code so that RTKLIB takes the right carrier frequency
+        // (ionosphere scaling, Doppler). Without this, the low band alone gave no position.
+        const obsd_t *d = pvt->obs->data + i;
+        int f = 0;
+        while (f < NFREQ && d->P[f] == 0.0) f++;
+        if (f >= NFREQ || mask[sat-1]) continue;
+        obs[nobs] = *d;
+        if (f > 0) {
+            obs[nobs].P[0] = d->P[f];   obs[nobs].L[0] = d->L[f];
+            obs[nobs].D[0] = d->D[f];   obs[nobs].SNR[0] = d->SNR[f];
+            obs[nobs].LLI[0] = d->LLI[f]; obs[nobs].code[0] = d->code[f];
+            obs[nobs].P[f] = 0.0; obs[nobs].L[f] = 0.0; obs[nobs].D[f] = 0.0f;
+        }
+        nobs++;
+#else
         if (pvt->obs->data[i].P[0] == 0.0 || mask[sat-1]) continue;
         obs[nobs++] = pvt->obs->data[i];
+#endif
         mask[sat-1] = 1;
     }
+    if (sdr_smooth > 0.0) smooth_obs(obs, nobs, pvt->nav);
+    
     // point positioning with L1 pseudorange
     if (pntpos(obs, nobs, pvt->nav, &opt, pvt->sol, NULL, pvt->ssat, msg)) {
         
@@ -1246,6 +1342,10 @@ void sdr_pvt_udsol(sdr_pvt_t *pvt, int64_t ix)
         
         // update PVT solution
         update_sol(pvt);
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+        // RTK engine of the Android app (rtk_engine.c), optional
+        if (sdr_pvt_epoch_hook) sdr_pvt_epoch_hook(pvt->obs, pvt->nav, pvt->sol);
+#endif
         
         sdr_rcv_array_calib(pvt->rcv, pvt->obs->data, pvt->obs->n,
             pvt->nav, pvt->sol->rr);

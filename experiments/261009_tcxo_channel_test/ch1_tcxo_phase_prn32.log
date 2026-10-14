@@ -1,0 +1,8 @@
+  acquisition locale : pic/moyenne = 3, Doppler -1154 Hz, code à l'échantillon 9578
+PRN 32  Doppler -1154 Hz  signe porteuse +1 code -1  durée 4.0 s
+  amplitude prompt : SNR(1 ms) = 5.9 dB
+  dérive de fréquence (fit) : +0.95 Hz/s
+  phase résiduelle rms      : 517.0 deg   (bon : < 10 deg ; PLL décroche vers 20-30 deg)
+  sauts de phase > 60 deg en 1 ms : 1316
+  PLI d'une PLL idéale 10 Hz : 0.01   (seuil Pocket SDR 0.25, verrouillé ≈ 0.8-1)
+  figure : experiments/261009_tcxo_channel_test/ch1_tcxo_phase_prn32.png

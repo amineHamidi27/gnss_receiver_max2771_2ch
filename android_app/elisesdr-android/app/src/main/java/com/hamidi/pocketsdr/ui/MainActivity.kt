@@ -21,6 +21,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,6 +65,8 @@ import com.hamidi.pocketsdr.ui.components.SdrIcons
 import com.hamidi.pocketsdr.ui.screens.DeviceScreen
 import com.hamidi.pocketsdr.ui.screens.MapScreen
 import com.hamidi.pocketsdr.ui.screens.PositionScreen
+import com.hamidi.pocketsdr.ui.screens.RtkScreen
+import com.hamidi.pocketsdr.ui.screens.RtkSetupScreen
 import com.hamidi.pocketsdr.ui.screens.SettingsScreen
 import com.hamidi.pocketsdr.ui.screens.SpectrumScreen
 import com.hamidi.pocketsdr.ui.screens.TrackingScreen
@@ -78,6 +85,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Inmarsat page audio: phone speaker (16-bit mono stream)
+        com.hamidi.pocketsdr.core.AudioOut.target = "phone speaker"
+        com.hamidi.pocketsdr.core.AudioOut.open = { rate ->
+            runCatching {
+                val min = android.media.AudioTrack.getMinBufferSize(rate,
+                    android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                val t = android.media.AudioTrack.Builder()
+                    .setAudioFormat(android.media.AudioFormat.Builder()
+                        .setSampleRate(rate).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(maxOf(min, rate)).build()
+                t.play()
+                object : com.hamidi.pocketsdr.core.AudioSink {
+                    override fun write(pcm: ShortArray) {
+                        val written = t.write(pcm, 0, pcm.size, android.media.AudioTrack.WRITE_BLOCKING)
+                        if (written < 0) throw IllegalStateException("AudioTrack write failed: $written")
+                    }
+                    override fun close() { t.stop(); t.release() }
+                }
+            }.getOrNull()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -120,6 +148,10 @@ class MainActivity : ComponentActivity() {
         val settings by vm.settings.collectAsStateWithLifecycle()
         val toast by vm.toast.collectAsStateWithLifecycle()
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        var rtkSetup by rememberSaveable { mutableStateOf(false) }
+        var labOpen by rememberSaveable { mutableStateOf(false) }
+        var iridiumOpen by rememberSaveable { mutableStateOf(false) }
+        var inmarsatOpen by rememberSaveable { mutableStateOf(false) }
 
         // Keep the screen on while running, if enabled in Settings
         LaunchedEffect(rx.state, settings.keepScreenOn) {
@@ -143,12 +175,20 @@ class MainActivity : ComponentActivity() {
                 2 -> TrackingScreen(vm)
                 3 -> PositionScreen(vm)
                 4 -> MapScreen(vm)
-                else -> SettingsScreen(vm)
+                5 -> if (rtkSetup) RtkSetupScreen(vm) { rtkSetup = false }
+                     else RtkScreen(vm) { rtkSetup = true }
+                else -> if (labOpen) com.hamidi.pocketsdr.ui.screens.LabScreen(vm) { labOpen = false }
+                        else if (iridiumOpen) com.hamidi.pocketsdr.ui.screens.IridiumScreen(vm) { iridiumOpen = false }
+                        else if (inmarsatOpen) com.hamidi.pocketsdr.ui.screens.InmarsatScreen(vm) { inmarsatOpen = false }
+                        else SettingsScreen(vm, onOpenLab = { labOpen = true }, onOpenIridium = { iridiumOpen = true },
+                                            onOpenInmarsat = { inmarsatOpen = true })
             }
         }
         if (isLandscape()) {
             Row(Modifier.fillMaxSize().background(Sdr.Ground).statusBarsPadding().navigationBarsPadding()) {
                 NavigationRail(containerColor = Sdr.Nav) {
+                  Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
+                         verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     tabs.forEachIndexed { i, (label, icon) ->
                         NavigationRailItem(
                             selected = tab == i,
@@ -162,13 +202,14 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     }
+                  }
                 }
                 VerticalDivider(color = Sdr.Line)
-                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) { content() }
             }
         } else {
             Column(Modifier.fillMaxSize().background(Sdr.Ground).statusBarsPadding()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { content() }
                 HorizontalDivider(color = Sdr.Line)
                 NavigationBar(
                     containerColor = Sdr.Nav, tonalElevation = 0.dp,
@@ -179,7 +220,7 @@ class MainActivity : ComponentActivity() {
                             selected = tab == i,
                             onClick = { tab = i },
                             icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 11.sp) },
+                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Sdr.Amber, selectedTextColor = Sdr.Amber,
                                 unselectedIconColor = Sdr.Muted, unselectedTextColor = Sdr.Muted,
@@ -198,6 +239,7 @@ class MainActivity : ComponentActivity() {
         "Tracking" to SdrIcons.Tracking,
         "Position" to SdrIcons.Position,
         "Map" to SdrIcons.Map,
+        "RTK" to SdrIcons.Rtk,
         "Settings" to SdrIcons.Settings,
     )
 }

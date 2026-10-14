@@ -40,7 +40,7 @@ def load(path, fs, iq, dur, skip):
     off = int(fs * skip) * (2 if iq == 2 else 1)
     raw = np.fromfile(path, dtype=np.int8, count=n, offset=off).astype(np.float32)
     if iq == 2:
-        return raw[0::2] + 1j * raw[1::2]
+        return raw[0::2] - 1j * raw[1::2]   # I - jQ: the MAX2771 spectrum is mirrored: Pocket SDR reads INT8X2 files as I - jQ (sdr_rcv.c, 'Q-inverted')
     return raw
 
 

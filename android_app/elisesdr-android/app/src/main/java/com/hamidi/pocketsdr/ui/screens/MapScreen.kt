@@ -22,9 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -42,9 +45,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hamidi.pocketsdr.core.ReceiverEngine
 import com.hamidi.pocketsdr.core.TrackPoint
 import com.hamidi.pocketsdr.ui.MainViewModel
 import com.hamidi.pocketsdr.ui.components.Panel
+import com.hamidi.pocketsdr.ui.components.RunPanel
 import com.hamidi.pocketsdr.ui.components.ScreenHeader
 import com.hamidi.pocketsdr.ui.components.StatusChip
 import com.hamidi.pocketsdr.ui.theme.Sdr
@@ -54,9 +59,11 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.Polygon
 import java.io.File
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -71,14 +78,43 @@ fun MapScreen(vm: MainViewModel) {
     val minSats = settings.mapMinSats
     val track = allPoints.filter { it.nsUsed >= minSats }
     val stats = trackStats(track)
+    val run by vm.run.collectAsStateWithLifecycle()
     var follow by remember { mutableStateOf(true) }
+    val centred = remember { FollowMemory() }
     val map = remember { createMapView(ctx) }
+    // run of the sports-watch mode, drawn over the other layers
+    val runLine = remember {
+        Polyline(map).apply {
+            outlinePaint.color = AColor.rgb(0x1E, 0xB4, 0x5A)
+            outlinePaint.strokeWidth = 10f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+            outlinePaint.isAntiAlias = true
+            infoWindow = null
+        }
+    }
     val line = remember {
         Polyline(map).apply {
             outlinePaint.color = AColor.rgb(0xF2, 0xA3, 0x3A)
             outlinePaint.strokeWidth = 7f
             outlinePaint.strokeCap = Paint.Cap.ROUND
             outlinePaint.isAntiAlias = true
+        }
+    }
+    // raw positions (noisy), drawn thin and faint under the filtered track
+    val rawLine = remember {
+        Polyline(map).apply {
+            outlinePaint.color = AColor.argb(0x70, 0x80, 0x80, 0x80)
+            outlinePaint.strokeWidth = 2f
+            outlinePaint.isAntiAlias = true
+        }
+    }
+    val accuracy = remember {
+        Polygon(map).apply {
+            fillPaint.color = AColor.argb(0x30, 0x1F, 0x63, 0xD6)
+            outlinePaint.color = AColor.argb(0x90, 0x1F, 0x63, 0xD6)
+            outlinePaint.strokeWidth = 2f
+            infoWindow = null
         }
     }
     val marker = remember {
@@ -117,11 +153,11 @@ fun MapScreen(vm: MainViewModel) {
                 if (track.isEmpty()) Sdr.Muted else Sdr.Green,
             )
         }
-        val mapArea: @Composable (Modifier) -> Unit = { m -> Box(m) {
+        val mapArea: @Composable (Modifier) -> Unit = { m -> Box(m.clipToBounds()) {
             AndroidView(
                 factory = { map },
                 modifier = Modifier.fillMaxSize(),
-                update = { mv -> refresh(mv, line, marker, meanMarker, track, stats, follow) },
+                update = { mv -> refresh(mv, line, rawLine, accuracy, marker, meanMarker, track, stats, follow, centred, runLine, run.path) },
             )
             if (track.isEmpty()) {
                 Text(
@@ -151,6 +187,8 @@ fun MapScreen(vm: MainViewModel) {
                             .format(stats.sdNorth, stats.sdEast, stats.sd2d, stats.sdUp),
                         color = Sdr.Muted, fontSize = 12.sp,
                     )
+                    Text("Source: " + ReceiverEngine.trackSource.collectAsState().value.ifEmpty { "-" },
+                         color = Sdr.Muted, fontSize = 12.sp)
                     Text(
                         "Moved %.1f m  (steps < %.0f m ignored as noise)".format(stats.moved, stats.threshold),
                         color = Sdr.Muted, fontSize = 12.sp,
@@ -161,7 +199,7 @@ fun MapScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    OutlinedButton(onClick = { follow = !follow; refresh(map, line, marker, meanMarker, track, stats, follow) }) {
+                    OutlinedButton(onClick = { follow = !follow; centred.last = null; refresh(map, line, rawLine, accuracy, marker, meanMarker, track, stats, follow, centred, runLine, run.path) }) {
                         Text(if (follow) "Follow" else "Free")
                     }
                     OutlinedButton(onClick = {
@@ -177,12 +215,16 @@ fun MapScreen(vm: MainViewModel) {
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
                 mapArea(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    RunPanel(vm, Modifier.padding(start = 12.dp, bottom = 12.dp))
                     infoPanel(Modifier.padding(start = 12.dp, bottom = 12.dp))
                 }
             }
         } else {
             mapArea(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp))
-            infoPanel(Modifier.padding(12.dp))
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                RunPanel(vm, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp))
+                infoPanel(Modifier.padding(12.dp))
+            }
         }
     }
 }
@@ -202,21 +244,42 @@ private fun createMapView(ctx: Context): MapView {
 }
 
 private fun refresh(
-    mv: MapView, line: Polyline, marker: Marker, meanMarker: Marker,
-    track: List<TrackPoint>, stats: TrackStats?, follow: Boolean,
+    mv: MapView, line: Polyline, rawLine: Polyline, accuracy: Polygon, marker: Marker, meanMarker: Marker,
+    track: List<TrackPoint>, stats: TrackStats?, follow: Boolean, centred: FollowMemory,
+    runLine: Polyline, runPath: List<Pair<Double, Double>>,
 ) {
-    val pts = track.map { GeoPoint(it.latDeg, it.lonDeg, it.heightM) }
-    line.setPoints(pts)
-    if (!mv.overlays.contains(line)) mv.overlays.add(line)
-    if (pts.isNotEmpty()) {
-        marker.position = pts.last()
+    rawLine.setPoints(track.map { GeoPoint(it.latDeg, it.lonDeg) })
+    if (!mv.overlays.contains(rawLine)) mv.overlays.add(0, rawLine)
+    if (stats != null) {
+        // filtered track: anchor points (moves larger than the noise) + current smoothed position
+        val pts = stats.anchors.map { GeoPoint(it.first, it.second) } + GeoPoint(stats.smLat, stats.smLon)
+        line.setPoints(pts)
+        if (!mv.overlays.contains(line)) mv.overlays.add(line)
+        val here = GeoPoint(stats.smLat, stats.smLon)
+        accuracy.points = Polygon.pointsAsCircle(here, maxOf(stats.sd2d, 1.0))
+        if (!mv.overlays.contains(accuracy)) mv.overlays.add(accuracy)
+        marker.position = here
+        marker.snippet = "smoothed over ${SMOOTH} fixes · ±%.1f m".format(stats.sd2d)
         if (!mv.overlays.contains(marker)) mv.overlays.add(marker)
         if (follow) {
             if (mv.zoomLevelDouble < 15.0) mv.controller.setZoom(18.0)
-            mv.controller.setCenter(pts.last())
+            // recentre only when the filtered position has really moved (new anchor),
+            // not at every refresh: the user can pan / zoom freely in between
+            val a = stats.anchors.last()
+            if (centred.last != a) {
+                if (centred.last == null) mv.controller.setCenter(GeoPoint(a.first, a.second))
+                else mv.controller.animateTo(GeoPoint(a.first, a.second))
+                centred.last = a
+            }
         }
     } else {
-        mv.overlays.remove(marker)
+        mv.overlays.remove(line); mv.overlays.remove(marker); mv.overlays.remove(accuracy)
+    }
+    if (runPath.size >= 2) {
+        runLine.setPoints(runPath.map { GeoPoint(it.first, it.second) })
+        mv.overlays.remove(runLine); mv.overlays.add(runLine)        // keep it on top
+    } else {
+        mv.overlays.remove(runLine)
     }
     if (stats != null && track.size >= 2) {
         meanMarker.position = GeoPoint(stats.latMean, stats.lonMean)
@@ -227,6 +290,9 @@ private fun refresh(
     }
     mv.invalidate()
 }
+
+/** Last anchor the map was centred on (Follow mode). */
+private class FollowMemory { var last: Pair<Double, Double>? = null }
 
 /** Blue dot for the mean position. */
 private fun meanIcon(ctx: Context): android.graphics.drawable.Drawable {
@@ -245,6 +311,9 @@ private data class TrackStats(
     val latMean: Double, val lonMean: Double, val hMean: Double,
     val sdNorth: Double, val sdEast: Double, val sd2d: Double, val sdUp: Double,
     val moved: Double, val threshold: Double,
+    /** Filtered track: smoothed positions kept only after a move larger than [threshold]. */
+    val anchors: List<Pair<Double, Double>>,
+    val smLat: Double, val smLon: Double,
 )
 
 private fun trackStats(t: List<TrackPoint>): TrackStats? {
@@ -275,12 +344,14 @@ private fun trackStats(t: List<TrackPoint>): TrackStats? {
     val thr = maxOf(5.0, 4 * sigma / sqrt(SMOOTH.toDouble()))
     var moved = 0.0
     var anchor = sm.first()
+    val anchors = arrayListOf(anchor)
     for (p in sm.drop(1)) {
         val dn = (p.first - anchor.first) * k; val de = (p.second - anchor.second) * k * c
         val d = sqrt(dn * dn + de * de)
-        if (d > thr) { moved += d; anchor = p }
+        if (d > thr) { moved += d; anchor = p; anchors += p }
     }
-    return TrackStats(lat0, lon0, h0, sdN, sdE, sqrt(sdN * sdN + sdE * sdE), sdU, moved, thr)
+    return TrackStats(lat0, lon0, h0, sdN, sdE, sqrt(sdN * sdN + sdE * sdE), sdU, moved, thr,
+                      anchors, sm.last().first, sm.last().second)
 }
 
 private const val R_EARTH = 6378137.0

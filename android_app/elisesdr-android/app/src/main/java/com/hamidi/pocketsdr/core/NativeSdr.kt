@@ -69,10 +69,90 @@ object NativeSdr {
     /** PSD of RF channel [ch] (1-based), [n] points, dB/Hz. */
     @JvmStatic external fun nativeGetPsd(ch: Int, n: Int): FloatArray
 
+    /**
+     * Spectrogram of RF channel [ch] (1-based): [nrow] time rows x [nfft] bins, dB, fftshifted
+     * (bin 0 = LO - fs/2), over [winMs] of IF. Returns rows*nfft floats (rows = size/nfft).
+     * Base of the Iridium waterfall and burst detection.
+     */
+    @JvmStatic external fun nativeSpectrogram(ch: Int, nfft: Int, nrow: Int, winMs: Double): FloatArray
+
+    /**
+     * Baseband of RF channel [ch] (1-based): downmix by [offsetHz], boxcar-decimate by [decim]
+     * over [durMs] starting [preMs] before row [row] of the last [nativeSpectrogram] of [ch]
+     * ([row] < 0: the last [durMs]). Returns interleaved I/Q floats at fs/decim, for Iridium
+     * DQPSK demod; empty if the samples have left the ring buffer.
+     */
+    @JvmStatic external fun nativeIridiumGrab(ch: Int, offsetHz: Double, durMs: Double, decim: Int,
+                                              row: Int, preMs: Double): FloatArray
+
+    /**
+     * Continuous Iridium burst detector / extractor on RF channel [ch] (1-based, LO [lo] Hz),
+     * searching [flo]..[fhi] Hz. [nativeIrdPoll] processes the IF written since the previous
+     * call and fills [meta] (7 doubles per burst: input sample index of output sample 0,
+     * output rate, centre Hz from the LO, SNR dB, duration ms, offset in [iq], samples) and
+     * [iq] (interleaved I/Q at ~150 kS/s); returns the number of bursts, -1 if not running.
+     * [nativeIrdStats]: [frames, detected, extracted, dropped, gaps, fs, nfft, open tracks,
+     * samples written].
+     */
+    @JvmStatic external fun nativeIrdStart(ch: Int, lo: Double, flo: Double, fhi: Double): Boolean
+    @JvmStatic external fun nativeIrdPoll(meta: DoubleArray, iq: FloatArray): Int
+    @JvmStatic external fun nativeIrdStats(): DoubleArray
+    @JvmStatic external fun nativeIrdStop()
+
+    /**
+     * Continuous downconverter for the Inmarsat page: follows RF channel [ch] (1-based) from
+     * now on, shifted by [offsetHz] and decimated to ~48 kS/s ([nativeDdcRate]).
+     * [nativeDdcRead] returns the interleaved I/Q samples produced since the previous call
+     * (no gaps unless the reader falls a ring buffer behind: [nativeDdcGaps] counts restarts).
+     */
+    @JvmStatic external fun nativeDdcStart(ch: Int, offsetHz: Double): Boolean
+    @JvmStatic external fun nativeDdcRead(): FloatArray
+    @JvmStatic external fun nativeDdcRate(): Double
+    @JvmStatic external fun nativeDdcGaps(): Int
+    @JvmStatic external fun nativeDdcStop()
+
     /** Histogram of RF channel [ch] (1-based): [n, values…, I…, Q…]. */
     @JvmStatic external fun nativeGetHist(ch: Int): DoubleArray
 
     /** Gain of RF channel [ch] (0-based) in dB, 0 = AGC, -1 = unavailable. */
     @JvmStatic external fun nativeGetGain(ch: Int): Int
     @JvmStatic external fun nativeSetGain(ch: Int, gain: Int): Boolean
+
+    // ---- RTK (rtk_engine.c) ----------------------------------------------------
+    /** RTKLIB navigation system masks (SYS_* in rtklib.h). */
+    const val SYS_GPS = 0x01
+    const val SYS_GLO = 0x04
+    const val SYS_GAL = 0x08
+    const val SYS_QZS = 0x10
+    const val SYS_CMP = 0x20
+
+    /**
+     * mode 0 kinematic / 1 static; armode 0 off, 1 continuous, 2 instantaneous, 3 fix-and-hold;
+     * nf 1 = L1, 2 = L1 + L2/L5; base position from RTCM 1005/1006 or manual (deg, deg, m);
+     * posPath = RTKLIB .pos output file, "" = none.
+     */
+    @JvmStatic external fun nativeRtkConfig(
+        mode: Int, armode: Int, nf: Int, ratio: Double, navsys: Int, elmask: Double,
+        baseFromRtcm: Boolean, baseLat: Double, baseLon: Double, baseH: Double, posPath: String,
+    )
+    @JvmStatic external fun nativeRtkStart()
+    @JvmStatic external fun nativeRtkStop()
+    /** Base station RTCM3 bytes received from the NTRIP caster. */
+    @JvmStatic external fun nativeRtkInput(data: ByteArray, len: Int)
+    /** Status array, layout in RtkStatus.from(). */
+    @JvmStatic external fun nativeRtkStatus(): DoubleArray
+    /** \$GPGGA of the rover single-point solution ("" if none), sent to VRS mountpoints. */
+    @JvmStatic external fun nativeRtkGga(): String
+    /** Last diagnostic of the RTK engine (rtkpos error or epoch summary). */
+    @JvmStatic external fun nativeRtkMessage(): String
+    /** RTKLIB trace to [path] at [level] (0 = off). */
+    @JvmStatic external fun nativeRtkTrace(path: String, level: Int)
+
+    // ---- interference mitigation (ifm.c) ---------------------------------------
+    @JvmStatic external fun nativeIfmReset()
+    /** Notch frequencies (Hz from the LO) of RF channel [ch] (0-based); empty array = none. */
+    @JvmStatic external fun nativeIfmSetNotches(ch: Int, freqs: DoubleArray)
+    @JvmStatic external fun nativeIfmSetBlanking(on: Boolean)
+    /** [pulse fraction, pulse events, blanked fraction, notches] since the previous call. */
+    @JvmStatic external fun nativeIfmStats(ch: Int): DoubleArray
 }

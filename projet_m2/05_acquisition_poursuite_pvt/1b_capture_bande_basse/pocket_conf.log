@@ -1,0 +1,8 @@
+$ pocket_conf pocket_board_L1_L2G2_24MHz.conf
+Pocket SDR device settings are changed.
+$ pocket_conf | head -5
+#
+#  Pocket SDR device settings (MAX2771)
+#
+#  [CH1] F_LO =  1575.420000 MHz, F_ADC = 24.000000 MHz (IQ), F_FILT =  0.0 MHz, BW_FILT =  4.2 MHz
+#  [CH2] F_LO =  1237.860000 MHz, F_ADC =  0.000000 MHz (IQ), F_FILT =  0.0 MHz, BW_FILT = 23.4 MHz

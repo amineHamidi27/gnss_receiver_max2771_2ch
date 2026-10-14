@@ -1,0 +1,11 @@
+SIG= L2CM, PRN=  10, COFF= 18.50708 ms, DOP=  -124 Hz, C/N0= 35.9 dB-Hz
+[34mSIG= L2CM, PRN=  12, COFF= 11.44542 ms, DOP=  2035 Hz, C/N0= 39.4 dB-Hz[0m
+[34mSIG= L2CM, PRN=  13, COFF=  9.86475 ms, DOP=  1714 Hz, C/N0= 44.2 dB-Hz[0m
+[34mSIG= L2CM, PRN=  23, COFF= 16.77342 ms, DOP= -1675 Hz, C/N0= 38.8 dB-Hz[0m
+SIG= L2CM, PRN=  25, COFF= 18.72450 ms, DOP=  2799 Hz, C/N0= 36.5 dB-Hz
+SIG= L2CM, PRN=  32, COFF=  3.74283 ms, DOP=  2691 Hz, C/N0= 34.7 dB-Hz
+TIME = 30.502 s
+
+real	0m31.487s
+user	0m26.512s
+sys	0m6.090s

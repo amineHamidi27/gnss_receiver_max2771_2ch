@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hamidi.pocketsdr.core.ReceiverState
 import com.hamidi.pocketsdr.core.Signals
 import com.hamidi.pocketsdr.ui.MainViewModel
+import com.hamidi.pocketsdr.ui.PlatformFiles
 import com.hamidi.pocketsdr.ui.components.LabeledValue
 import com.hamidi.pocketsdr.ui.components.Panel
 import com.hamidi.pocketsdr.ui.components.Pill
@@ -118,6 +119,13 @@ fun DeviceScreen(vm: MainViewModel) {
                     value = s.confFile, options = vm.confFiles, enabled = !running,
                     onPick = { c -> vm.updateSettings { it.copy(confFile = c) } },
                 )
+                // a .conf from the disk (platform file chooser, Linux for now)
+                PlatformFiles.openConf?.let { open ->
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { open { name, text -> vm.importConf(name, text) } },
+                        enabled = !running,
+                    ) { Text("Open a config file…", color = Sdr.Text) }
+                }
                 if (rx.state == ReceiverState.RUNNING) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         LabeledValue("fs", "%.3f MHz".format(rx.rf.fs / 1e6))
@@ -145,6 +153,9 @@ fun DeviceScreen(vm: MainViewModel) {
                     "Signals must match the bands configured on the front-end.",
                     fontSize = 12.sp, color = Sdr.Muted,
                 )
+                vm.rfchPreview(s.confFile, s.signals).forEach { (line, ok) ->
+                    Text(line, fontSize = 12.sp, fontFamily = Sdr.Mono, color = if (ok) Sdr.Green else Sdr.Red)
+                }
             }
 
             // ---- Outputs ---------------------------------------------------------

@@ -27,16 +27,25 @@ data class ChannelStatus(
             text.lineSequence().mapNotNull { line ->
                 val f = line.split('\t')
                 if (f.size < 11) return@mapNotNull null
+                val prn = f[2].toIntOrNull() ?: return@mapNotNull null
+                val rfch = f[3].toIntOrNull() ?: return@mapNotNull null
+                val cn0 = f[4].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val doppler = f[5].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val lockSec = f[6].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val towValid = f[7].toIntOrNull() ?: return@mapNotNull null
+                val elDeg = f[8].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val azDeg = f[9].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val used = f[10].toIntOrNull() ?: return@mapNotNull null
+                // prn: GLONASS G1CA/G2CA carry the frequency channel number (-7..6), so 0 and
+                // negative values are valid. el: -90..90 (below the horizon possible, -1 = unknown).
+                if (f[0].isBlank() || f[1].isBlank() || prn < -7 || rfch <= 0 ||
+                    cn0 !in -10.0..100.0 || lockSec < 0.0 || elDeg !in -90.0..90.0 ||
+                    azDeg !in 0.0..360.0 || used !in 0..1
+                ) return@mapNotNull null
                 ChannelStatus(
-                    sat = f[0], sig = f[1], prn = f[2].toIntOrNull() ?: 0,
-                    rfch = f[3].toIntOrNull() ?: 0,
-                    cn0 = f[4].toDoubleOrNull() ?: 0.0,
-                    doppler = f[5].toDoubleOrNull() ?: 0.0,
-                    lockSec = f[6].toDoubleOrNull() ?: 0.0,
-                    towValid = f[7].toIntOrNull() ?: 0,
-                    elDeg = f[8].toDoubleOrNull() ?: -1.0,
-                    azDeg = f[9].toDoubleOrNull() ?: 0.0,
-                    used = f[10] == "1",
+                    sat = f[0], sig = f[1], prn = prn,
+                    rfch = rfch, cn0 = cn0, doppler = doppler, lockSec = lockSec,
+                    towValid = towValid, elDeg = elDeg, azDeg = azDeg, used = used == 1,
                 )
             }.toList()
     }
@@ -51,8 +60,15 @@ data class PvtSolution(
     val nsUsed: Int,
     val nsat: Int,
     val stat: Int,
+    /** Doppler velocity east / north / up (m/s), null if not given by the engine. */
+    val velEnu: DoubleArray? = null,
 ) {
-    val hasFix: Boolean get() = stat != 0 && (latDeg != 0.0 || lonDeg != 0.0)
+    /** Horizontal speed from the Dopplers (m/s), or null. */
+    val speedMs: Double? get() = velEnu?.let { kotlin.math.hypot(it[0], it[1]) }
+
+    val hasFix: Boolean get() =
+        stat != 0 && latDeg.isFinite() && latDeg in -90.0..90.0 &&
+            lonDeg.isFinite() && lonDeg in -180.0..180.0 && heightM.isFinite()
 
     val statLabel: String
         get() = when (stat) {
@@ -70,14 +86,18 @@ data class PvtSolution(
         fun parse(text: String): PvtSolution? {
             val f = text.split('\t')
             if (f.size < 7) return null
+            val lat = f[1].toDoubleOrNull()?.takeIf { it.isFinite() && it in -90.0..90.0 } ?: return null
+            val lon = f[2].toDoubleOrNull()?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return null
+            val height = f[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            val nsUsed = f[4].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val nsat = f[5].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val stat = f[6].toIntOrNull()?.takeIf { it in 0..6 } ?: return null
             return PvtSolution(
                 time = if (f[0].startsWith("1970")) "" else f[0],  // no time yet
-                latDeg = f[1].toDoubleOrNull() ?: 0.0,
-                lonDeg = f[2].toDoubleOrNull() ?: 0.0,
-                heightM = f[3].toDoubleOrNull() ?: 0.0,
-                nsUsed = f[4].toIntOrNull() ?: 0,
-                nsat = f[5].toIntOrNull() ?: 0,
-                stat = f[6].toIntOrNull() ?: 0,
+                latDeg = lat, lonDeg = lon, heightM = height,
+                nsUsed = nsUsed, nsat = nsat, stat = stat,
+                velEnu = if (f.size >= 10) (7..9).map { f[it].toDoubleOrNull() ?: Double.NaN }
+                    .takeIf { v -> v.all { it.isFinite() } }?.toDoubleArray() else null,
             )
         }
     }
@@ -89,7 +109,7 @@ data class RfInfo(
     val fs: Double = 0.0,
     val rateMBs: Double = 0.0,
     val bufferUse: Double = 0.0,
-    val totalMB: Double = 0.0,
+    val totalMB: Double = 0.0,          // received since start (integrated in ReceiverEngine)
     val nch: Int = 0,
     val nlock: Int = 0,
     val lo: List<Double> = emptyList(),
@@ -100,7 +120,7 @@ data class RfInfo(
             if (v.size < 7) return RfInfo()
             val n = v[0].toInt()
             return RfInfo(
-                nrfch = n, fs = v[1], rateMBs = v[2], bufferUse = v[3],
+                nrfch = n, fs = v[1], rateMBs = v[2] / 1e6, bufferUse = v[3],   // native rate in bytes/s
                 totalMB = v[4], nch = v[5].toInt(), nlock = v[6].toInt(),
                 lo = (0 until n).mapNotNull { v.getOrNull(7 + it) },
                 iq = (0 until n).mapNotNull { v.getOrNull(7 + n + it)?.toInt() },
@@ -153,4 +173,7 @@ data class TrackPoint(
     val lonDeg: Double,
     val heightM: Double,
     val nsUsed: Int,
+    /** Doppler velocity east / north (m/s), null if unknown. */
+    val velE: Double? = null,
+    val velN: Double? = null,
 )

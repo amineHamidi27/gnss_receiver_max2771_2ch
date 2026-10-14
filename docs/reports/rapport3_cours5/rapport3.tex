@@ -1,0 +1,418 @@
+% Compiler avec : pdflatex rapport3.tex (deux fois)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, frame=single, framerule=0.3pt}
+\graphicspath{{figures/}}
+
+\title{Rapport 3. De l'acquisition au message de navigation :\\
+un récepteur GPS L1 logiciel sur la carte MAX2771 / FX2LP}
+\author{Mohamed Amine Hamidi Touati}
+\date{Projet M2, cours 5, 12 octobre 2026}
+
+\begin{document}
+\maketitle
+
+\renewcommand{\abstractname}{Résumé}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Tableau}
+
+\begin{abstract}
+Ce rapport reprend où le précédent s'arrêtait (horloge et boucles de poursuite) et suit les étapes du
+cours~5 : capture, acquisition, poursuite, message de navigation, position. Deux captures servent de
+base : 90~s de L1 le 11~octobre, et 60~s de L1 et L2 en simultané le 12~octobre, toutes deux à
+12~MS/s. Pocket SDR trouve 6 à 7 satellites GPS et calcule 38 positions avec une PLL à 20~Hz
+(dispersion horizontale 3,6~m). J'ai écrit ma propre poursuite (\texttt{track\_l1ca.m}) et mon propre
+décodeur de navigation (\texttt{nav\_l1ca.m}) : sur les 6 satellites de la seconde capture, le C/N0
+mesuré reste à moins de 0,5~dB de Pocket SDR, et les 480 mots de navigation décodés ont tous une
+parité juste. La seconde voie de la carte reçoit le code civil L2C des 6 mêmes satellites. La position
+avec gnss-sdr n'aboutit pas encore : 60~s ne suffisent pas pour qu'il lise les éphémérides de 4
+satellites.
+\end{abstract}
+
+\section{Captures}
+
+\subsection{Pourquoi 12 MS/s et pas 4,092}
+
+Le cours propose une conf à 4~MS/s. Sur ma carte, la conf 4,092~MHz utilise le diviseur fractionnaire
+de l'horloge ADC du MAX2771 et donne un spectre inversé dans l'autre sens que les confs entières : le
+même satellite (PRN~9) sort à $+1569$~Hz à 4,092~MHz et à $-1566$~Hz à 12~MHz, six minutes plus tard,
+ce qui est impossible pour un satellite. Je travaille donc à 12~MS/s, la moitié exacte du TCXO 24~MHz
+(\texttt{REFDIV} = 1/2), avec une PLL de synthèse en mode entier.
+
+Le MAX2771 inverse le spectre : Pocket SDR lit les fichiers \texttt{INT8X2} comme $I - jQ$. Mon code
+MATLAB lisait $I + jQ$ et trouvait des Doppler de signe opposé à Pocket SDR (PRN~24 : $-1250$~Hz
+contre $+1382$~Hz). Après correction de \texttt{read\_gnss.m}, les deux concordent.
+
+\subsection{Les deux captures}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+Date & Voies & Durée, taille & Débit mesuré \\
+\midrule
+11/10, 16:52 & CH2 : L1 (antenne L1/L2) & 90 s, 2,16 Go & 11~988 kS/s \\
+12/10, 14:52 UTC & CH1 : L1 (antenne L1), CH2 : L2 (antenne L1/L2) & 60 s, 2 × 1,44 Go & 11~988,5 kS/s \\
+\bottomrule
+\end{tabular}
+\caption{Captures \texttt{pocket\_dump}. Le débit attendu est 12~000 kS/s ; l'écart de 0,1~\% vient
+de l'estimation au démarrage, aucun échantillon n'est perdu sur la durée.}
+\end{table}
+
+La seconde capture utilise une conf que j'ai écrite pour l'occasion,
+\texttt{pocket\_board\_L1L2\_12MHz.conf} : CH1 sur 1575,42~MHz, CH2 sur 1227,60~MHz (entrée bande basse,
+la seule câblée sur le second MAX2771), les deux à 12~MS/s. Elle divise par deux la taille des
+enregistrements par rapport à 24~MS/s. J'ai vérifié que les deux voies sont alignées à l'échantillon
+près en les mettant toutes deux sur L1 : le retard de code d'un même satellite est identique sur CH1 et
+CH2 (PRN~12 : 0,94075 et 0,94083~ms).
+
+Le spectre de la capture (figure~\ref{fig:spectre}) est une bande plate de 4~MHz, la largeur du
+filtre FI. Les satellites, 20 à 30~dB sous le bruit thermique, n'y apparaissent pas : seule la
+corrélation les fait sortir.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{spectre_capture.png}
+\caption{Spectre de la capture du 11/10 (CH2, L1, 12~MS/s) : bande plate du filtre de 4,2~MHz, sans
+raie parasite.}
+\label{fig:spectre}
+\end{figure}
+
+\section{Acquisition}
+
+\subsection{Pocket SDR et mon code sur la capture du 11 octobre}
+
+\texttt{pocket\_acq.py}, l'outil de la diapo~3, avec \texttt{-f 12 -IQ -d 15000}, sort 7 satellites
+au-dessus d'un bruit de 33--34~dB-Hz (figure~\ref{fig:acq11}). Mon acquisition
+(\texttt{acquire\_l1ca.m} : recherche parallèle en phase de code par FFT, 4~ms en non cohérent, pas
+Doppler de 250~Hz) retrouve les mêmes satellites avec le même Doppler à 250~Hz près et la même phase
+de code au dixième de chip (tableau~\ref{tab:acq}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+PRN & C/N0 Pocket SDR & Doppler Pocket SDR & Doppler mon code & Phase de code (chips) & Métrique \\
+\midrule
+12 & 44,3 & $+2713$ & $+2750$ & 520,5 / 520,5 & 25,8 \\
+10 & 43,7 & $-22$ & 0 & 41,1 / 41,0 & 22,6 \\
+13 & 43,2 & $+2326$ & $+2500$ & 267,5 / 267,5 & 24,0 \\
+15 & 40,8 & $-3083$ & $-3000$ & 971,8 / 971,8 & 14,7 \\
+23 & 40,3 & $-2029$ & $-2000$ & 156,5 / 156,5 & 9,4 \\
+32 & 39,8 & $+3443$ & $+3500$ & 137,2 / 137,2 & 9,5 \\
+25 & 39,8 & $+3583$ & non détecté & n.d. & n.d. \\
+\bottomrule
+\end{tabular}
+\caption{Acquisition du 11/10. C/N0 en dB-Hz, Doppler en Hz. La métrique est le rapport du pic au
+plancher de la carte fréquence-code.}
+\label{tab:acq}
+\end{table}
+
+Le PRN~25 manque chez moi : il tombe juste sous mon seuil. J'ai rendu ce seuil adaptatif
+(1,5 fois la médiane des métriques) après un échec instructif : avec un seuil fixe de 2,5, mon code
+annonçait 21 à 27 « satellites » sur des captures faibles. La plupart des PRN cherchés sont absents, la
+médiane mesure donc le niveau atteint par le bruit seul, et ce niveau dépend de la fréquence
+d'échantillonnage (métrique d'environ 3,3 à 4 à 4~MS/s, et de 5,6 à 24~MS/s).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{acquisition_L1CA.png}
+\caption{\texttt{pocket\_acq.py}, capture du 11/10 : C/N0 par PRN, satellites détectés en bleu.}
+\label{fig:acq11}
+\end{figure}
+
+La carte fréquence-code du PRN~12 (figure~\ref{fig:carte}) montre la forme attendue : un pic d'environ
+un chip de large en retard, et en Doppler un lobe principal de $\pm$500~Hz, l'inverse de la durée
+cohérente de 1~ms.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{notre_carte_prn.png}
+\caption{Mon acquisition, PRN~12 : zoom de la carte fréquence-code et coupes en retard et en Doppler.}
+\label{fig:carte}
+\end{figure}
+
+\subsection{L1 et L2 sur la capture du 12 octobre}
+
+Sur CH1 (figure~\ref{fig:acqL1L2}, à gauche) : G10 et G23 à 46~dB-Hz, G12, G13, G25 et G32 vers
+42--43~dB-Hz, plus Galileo E25, E03 et E05 (41 à 44~dB-Hz, \texttt{pocket\_acq} en C sur 8~ms).
+
+Le code civil L2CM dure 20~ms au lieu de 1~ms : sa recherche est environ 400 fois plus lourde qu'en
+L1 (code 20 fois plus long, pas Doppler 20 fois plus fin). Je ne l'ai cherché que sur les 6 PRN
+trouvés en L1. Les 6 répondent (figure~\ref{fig:acqL1L2}, à droite), trois au-dessus du seuil de
+l'outil (G13 44,2, G12 39,4, G23 38,8~dB-Hz) et trois en dessous. Pour les trois plus faibles, une
+mesure tranche : le satellite émet les codes L1 et L2 au même instant, donc le retard du code L2CM,
+pris modulo 1~ms, doit retomber sur celui de L1. C'est le cas à 0,1~µs près pour les six :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+PRN & C/N0 L1 & C/N0 L2CM & retard L1 (ms) & retard L2CM (ms) \\
+\midrule
+G13 & 43,1 & 45,4 & 0,86475 & 8,86475 \\
+G12 & 42,8 & 40,7 & 0,44550 & 10,44542 \\
+G23 & 46,1 & 39,5 & 0,77342 & 15,77342 \\
+G10 & 46,1 & 36,2 & 0,50700 & 17,50708 \\
+G25 & 42,2 & 36,0 & 0,72450 & 17,72442 \\
+G32 & 42,4 & 35,3 & 0,74283 & 2,74283 \\
+\bottomrule
+\end{tabular}
+\caption{L1 (CH1) et L2CM (CH2), capture du 12/10, \texttt{pocket\_acq} en C. La partie
+fractionnaire des retards L2 (en ms) est celle de L1.}
+\end{table}
+
+Un piège au passage : l'option \texttt{-toff} de \texttt{pocket\_acq} est en millisecondes. Avec
+\texttt{-toff 0.5}, tous les retards L2 sortaient décalés de 0,500~ms, et j'ai d'abord cru à un
+décalage entre les deux voies de la carte.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{acq_CH1_L1CA.png}\hfill
+\includegraphics[width=0.49\linewidth]{acq_CH2_L2CM.png}
+\caption{\texttt{pocket\_acq.py}, capture du 12/10. À gauche, CH1 en L1CA sur les 32 PRN ; à droite,
+CH2 en L2CM sur les 6 PRN vus en L1.}
+\label{fig:acqL1L2}
+\end{figure}
+
+\section{Poursuite avec Pocket SDR : la bande de la PLL}
+
+\texttt{pocket\_trk} (C) sur la capture du 11/10, en ne changeant que les bandes de boucle :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+PLL & Décrochages en 90 s & Positions & Première position \\
+\midrule
+5 Hz (défaut Pocket SDR) & 45 & 0 & aucune \\
+10 Hz & 18 & 9 & 14:53:30 GPST \\
+20 Hz & 0 & 38 & 14:53:01 GPST (34 s après le début) \\
+25 Hz & 0 & 50 & 14:52:49 GPST \\
+30 Hz (valeur du prof dans gnss-sdr) & 1 & 50 & 14:52:49 GPST \\
+\bottomrule
+\end{tabular}
+\caption{Effet de la bande de la PLL (fichiers d'options \texttt{pll10.opt} à \texttt{pll30.opt}).}
+\end{table}
+
+À 5~Hz, les satellites sont perdus à fort C/N0 (PRN~10 perdu à 42,6~dB-Hz) avec un indicateur de
+verrouillage de phase proche de 0 : la PLL ne suit pas les variations de fréquence du TCXO, quelques
+hertz à L1, diagnostiquées dans le rapport précédent. À 30~Hz apparaît le défaut inverse. La gigue de
+phase thermique
+\[
+\sigma_\varphi \approx \frac{180}{\pi}\sqrt{\frac{B_L}{C/N_0}\left(1+\frac{1}{2T\,C/N_0}\right)}
+\]
+(avec $T$ = 1~ms) passe de 2,6° à 3,2° à 40~dB-Hz, sans effet, mais de 9,9° à 12,2° à 30~dB-Hz,
+près du seuil de décrochage d'environ 15°. Je retiens 20--25~Hz.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{cn0_selon_pll.png}
+\caption{C/N0 des satellites poursuivis pour une PLL de 5, 10 et 20~Hz ; chaque trou est un
+décrochage.}
+\end{figure}
+
+Avec 20~Hz, les 38 positions ont une dispersion horizontale de 3,6~m rms et une hauteur dispersée de
+7,7~m, en L1 C/A seul et sans correction (figure~\ref{fig:pos}). La première position arrive 34~s
+après le début, le temps de recevoir les sous-trames 1 à 3.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\linewidth]{positions_pll20.png}
+\caption{Positions Pocket SDR, PLL 20~Hz, autour de leur moyenne (coordonnées absolues masquées).}
+\label{fig:pos}
+\end{figure}
+
+\paragraph{Une limite pour les codes longs.} Une PLL est mise à jour une fois par période de code. Sa
+stabilité dépend du produit de la bande $B_L$ par cette période $T$, qui doit rester sous 0,2 à 0,25
+environ. Pour L1 C/A, $T$ = 1~ms et 20~Hz donne $B_L T$ = 0,02. Pour L2CM, $T$ = 20~ms et le même
+réglage donne 0,4 : sur une capture L1/L2 du 12~octobre au matin (24~MS/s, rejouée au dixième de la
+vitesse réelle pour écarter tout retard de calcul), la PLL de Pocket SDR décroche L2CM au bout de 2~s,
+à chaque réacquisition, alors qu'à 10~Hz ($B_L T$ = 0,2) elle tient 25~s sans perte. Dans l'application de
+réception, j'ai donc borné la bande à $0{,}2/T$ par signal : 20~Hz pour L1, 10~Hz pour L2CM.
+
+\section{Ma poursuite : \texttt{track\_l1ca.m}}
+
+\subsection{Ce que fait le code}
+
+Le cours demande d'écrire nous-mêmes les éléments de la poursuite, sur le modèle de
+\texttt{track\_sig()} de Pocket SDR (\texttt{src/sdr\_ch.c}). Une itération traite une période de code
+(1~ms) :
+
+\begin{itemize}
+\item trois corrélateurs, avance, ponctuel et retard (E, P, L), à $\pm$0,5~chip, sur la réplique
+code $\times$ porteuse ;
+\item une PLL de Costas du 2\textsuperscript{e} ordre, discriminateur $\varphi = \arctan(Q/I)$,
+insensible aux bits de navigation, bande 20~Hz, précédée de 0,5~s de FLL (produit croisé et produit
+scalaire de deux corrélateurs P successifs) ;
+\item une DLL avance-retard normalisée, $\varepsilon = (|E|-|L|)/(|E|+|L|)$, 2~Hz, aidée par la porteuse
+(fréquence de code $= 1{,}023~\text{MHz} \times (1 + f_D/1575{,}42~\text{MHz})$) ;
+\item au départ, une correction fine de fréquence : corrélation cohérente sur 10~ms, pas de 5~Hz,
+$\pm$300~Hz autour du Doppler d'acquisition, sur deux fenêtres successives dont on garde la meilleure
+(un changement de bit n'en touche qu'une) ; c'est la condition du cours, écart de fréquence petit devant
+l'inverse de la durée intégrée ;
+\item un ajustement parabolique sur (E, P, L), qui donne la position fine du sommet de corrélation ;
+\item le C/N0 par les moments, la PLL étant verrouillée : $A = \langle |I| \rangle$,
+$\sigma^2 = \mathrm{var}(Q)$, $C/N_0 = A^2/(2\sigma^2 T)$.
+\end{itemize}
+
+Le premier estimateur de C/N0 que j'avais écrit, un rapport de puissances large bande / bande étroite
+sur 20~ms, sous-estimait de 13~dB (31 au lieu de 44~dB-Hz) : la fenêtre de 20~ms chevauchait les
+changements de bit, pas encore synchronisés. L'estimateur par les moments ne dépend pas des bits.
+
+\subsection{Résultats et comparaison avec Pocket SDR}
+
+Sur la capture du 12/10, 55~s, PLL 20~Hz pour les deux chaînes :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+PRN & C/N0 mon code & C/N0 Pocket SDR & $\cos 2\varphi$ moyen & $\sigma$ discriminateur PLL \\
+\midrule
+G23 & 46,1 & 45,9 & 0,98 & 6,4° \\
+G10 & 45,8 & 46,3 & 0,97 & 6,6° \\
+G12 & 43,4 & 43,3 & 0,95 & 8,9° \\
+G13 & 42,9 & 43,2 & 0,95 & 9,4° \\
+G32 & 41,9 & 42,0 & 0,93 & 10,5° \\
+G25 & 40,6 & 40,9 & 0,91 & 12,3° \\
+\bottomrule
+\end{tabular}
+\caption{Poursuite de la capture du 12/10 (C/N0 en dB-Hz, moyenne hors accrochage).}
+\end{table}
+
+Les Doppler des deux chaînes se superposent sur toute la durée (figure~\ref{fig:trk}). Aucun
+satellite n'est perdu.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{fig_poursuite_maison.png}
+\caption{Doppler et C/N0 : ma poursuite en traits, Pocket SDR en points, même capture.}
+\label{fig:trk}
+\end{figure}
+
+La figure~\ref{fig:corr} détaille le satellite le plus fort, G23, et permet de vérifier deux résultats
+de la théorie :
+
+\begin{itemize}
+\item $|E|$ et $|L|$ valent environ la moitié de $|P|$. L'autocorrélation du code C/A est un triangle
+de un chip de demi-largeur : à $\pm$0,5~chip du sommet, elle vaut $1 - 0{,}5 = 0{,}5$.
+\item L'écart-type du discriminateur de phase est de 6,4°. Pour une intégration de $T$ = 1~ms à
+$C/N_0$ = 46,1~dB-Hz, soit $4{,}07 \times 10^4$~Hz, on attend
+$\sigma \approx 1/\sqrt{2\,C/N_0\,T} = 0{,}11$~rad $= 6{,}3°$.
+\end{itemize}
+
+La constellation montre deux nuages sur l'axe I : la PLL a ramené toute la puissance sur I, Q ne
+contient que du bruit, et le signe de I porte les bits de navigation, visibles en paliers de 20~ms. Le
+sommet parabolique fluctue de 0,041~chip, soit 12~m, d'une milliseconde à l'autre ; la DLL moyenne ce
+bruit.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{fig_correlateurs_G23.png}
+\caption{G23, après l'accrochage : constellation du corrélateur P, bits dans I, corrélateurs E/P/L,
+erreur de phase de la PLL et position du sommet parabolique.}
+\label{fig:corr}
+\end{figure}
+
+\section{Message de navigation : \texttt{nav\_l1ca.m}}
+
+\begin{itemize}
+\item \textbf{Synchro bit.} La PLL de Costas laisse un signe arbitraire, mais le signe de I ne change
+qu'aux frontières de bit. L'histogramme des changements de signe, modulo 20~ms, est sans ambiguïté :
+sur G10, les 901 changements tombent tous dans la même case.
+\item \textbf{Bits.} Signe de la somme de I sur 20~ms ; ici le signe compte, d'où
+$\mathrm{atan2}$ et non plus $\arctan$.
+\item \textbf{Synchro trame.} Préambule \texttt{10001011} sous les deux polarités, en tête de chaque
+sous-trame de 300 bits (6~s).
+\item \textbf{Parité.} IS-GPS-200 : six bits de parité par mot de 30 bits, calculés avec les deux
+derniers bits du mot précédent ($D_{29}^*$, $D_{30}^*$), qui indiquent aussi si les données sont
+inversées.
+\item \textbf{Heure.} Le mot HOW donne le TOW (heure de la semaine GPS de la sous-trame suivante, par
+pas de 6~s) et le numéro de sous-trame.
+\end{itemize}
+
+Résultat sur les 6 satellites : 8 sous-trames chacun, \textbf{480 mots sur 480 à parité juste},
+numéros 4--5--1--2--3--4--5--1, TOW de 140~004 à 140~046~s, identiques pour les 6 satellites.
+
+L'heure se vérifie. La capture commence lundi à 14:52:58 UTC, soit 14:53:16 en temps GPS (18~s
+intercalaires), donc à 139~996~s dans la semaine. La première sous-trame commence vers 1,4~s, la
+suivante vers 7,4~s : on attend 140~003,4~s, et le décodeur lit 140~004~s.
+
+Un piège : sur G25, une neuvième « sous-trame » sortait avec un TOW de 703~482~s, impossible (une
+semaine compte 604~800~s). Un mot de données commençait par hasard par \texttt{10001011}, pile sur
+une frontière de mot, et les dix mots alignés derrière lui passaient donc la parité. Un vrai début de
+sous-trame se répète 300 bits plus loin : exiger cette répétition l'élimine.
+
+\section{Position avec gnss-sdr : pas encore}
+
+J'ai repris la configuration du prof (\texttt{File\_GPS\_L1\_char.conf}, gnss-sdr 0.0.19) en ne changeant
+que ce qu'impose notre format :
+
+\begin{itemize}
+\item échantillons complexes \texttt{ibyte} à 12~MS/s, sans fréquence intermédiaire, au lieu
+d'échantillons réels à 8~MS/s avec une FI de 2~MHz ;
+\item une copie de la capture avec Q changé de signe, puisque gnss-sdr lit $I + jQ$ ;
+\item mode de position \emph{Single} au lieu de \emph{PPP\_Static}, sans objet sur 60~s.
+\end{itemize}
+
+Avec le seuil d'acquisition du prof (\texttt{threshold=0.01}), 7 faux satellites (PRN 1, 9, 11, 14--17)
+occupaient les 8 voies puis décrochaient ; gnss-sdr ne cherchait jamais G23, G25 et G32. Avec une
+probabilité de fausse alarme (\texttt{pfa=0.0001}) et 12 voies, gnss-sdr poursuit les 6
+vrais satellites, et aucun autre.
+
+Il ne calcule toujours pas de position. gnss-sdr acquiert un satellite à la fois, et G23, G25 et G32
+démarrent après le passage des sous-trames 1 à 3 (les éphémérides), entre 13 et 31~s dans cette
+capture. Seuls G10, G12 et G13 ont leurs éphémérides complètes ; il en faut quatre. Mon décodeur, qui
+démarre les 6 satellites au début, lit les sous-trames 1 à 3 des six. C'est la raison de la consigne du
+cours, au moins 5~minutes de capture.
+
+\section{Bilan et suite}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Étape du cours 5 & État & Preuve \\
+\midrule
+Capture & faite (12 MS/s, L1 et L1+L2) & 0 échantillon perdu \\
+Acquisition & Pocket SDR et mon code & mêmes satellites, Doppler et phase de code \\
+Poursuite Pocket SDR & faite, PLL 20--25 Hz & 38 à 50 positions, 3,6 m rms \\
+Ma poursuite & faite & C/N0 à 0,5 dB de Pocket SDR \\
+Navigation & faite & 480/480 mots, TOW vérifié \\
+Position gnss-sdr & à refaire & capture trop courte \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La suite :
+\begin{enumerate}
+\item une capture de 3 à 5~minutes en L1 pour gnss-sdr et le RINEX demandé pour RTKLIB ;
+\item ma propre position : mon décodeur fournit les éphémérides et les instants d'émission, il reste à
+former les pseudo-distances et à résoudre en moindres carrés ;
+\item la mesure du contenu en électrons de l'ionosphère par la différence L1 -- L2, que la capture du
+12~octobre permet sur 6 satellites.
+\end{enumerate}
+
+\section*{Fichiers}
+Commandes, codes et figures de chaque étape :
+\texttt{projet\_m2/05\_acquisition\_poursuite\_pvt/} (\texttt{1\_capture}, \texttt{2\_acquisition\_pocketsdr},
+\texttt{3\_poursuite\_pocketsdr}, \texttt{3b\_poursuite\_maison}, \texttt{5\_position\_gnss\_sdr}) et
+\texttt{experiments/261012\_L1L2\_12MHz}. Codes MATLAB/Octave :
+\texttt{software/signal\_processing/matlab/} (\texttt{read\_gnss.m}, \texttt{acquire\_l1ca.m},
+\texttt{track\_l1ca.m}, \texttt{nav\_l1ca.m}).
+
+\end{document}

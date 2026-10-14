@@ -39,7 +39,7 @@ def frames(path, fmt, N, nmax, block):
                 return
             raw = raw[: n * N * per]
             if fmt == "INT8X2":
-                x = (raw[0::2] + 1j * raw[1::2]).astype(np.complex64).reshape(n, N)
+                x = (raw[0::2] - 1j * raw[1::2]).astype(np.complex64).reshape(n, N)   # I - jQ: the MAX2771 spectrum is mirrored: Pocket SDR reads INT8X2 files as I - jQ (sdr_rcv.c, 'Q-inverted')
                 S = np.fft.fftshift(np.fft.fft(x * win, axis=1), axes=1)
             else:
                 S = np.fft.rfft(raw.reshape(n, N) * win, axis=1)[:, : N // 2]

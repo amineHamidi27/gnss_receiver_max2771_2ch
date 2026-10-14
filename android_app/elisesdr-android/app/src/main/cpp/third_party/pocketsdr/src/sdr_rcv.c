@@ -867,6 +867,13 @@ static sdr_cpx8_t *gen_LUTC_rtoc(int rfch)
         LUTC[(k)][((ph)<<8) | (byte)] : LUTC[(k)][(byte)]; \
 } while (0)
 
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+// per-block hook on the IF samples of each RF channel (notch, pulse blanking),
+// defined by the Android app; weak so that the core builds without it
+extern void sdr_rcv_ifm_hook(int ch, sdr_cpx8_t *data, int n, double fs)
+    __attribute__((weak));
+#endif
+
 // write IF data buffer --------------------------------------------------------
 static void write_buff(sdr_rcv_t *rcv, const uint8_t *raw, int64_t ix)
 {
@@ -953,6 +960,10 @@ static void write_buff(sdr_rcv_t *rcv, const uint8_t *raw, int64_t ix)
         if (rcv->rfch[k].lpf) {
             sdr_lpf_apply(rcv->rfch[k].lpf, rcv->buff[k]->data + base, rcv->N);
         }
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+        // interference mitigation of the Android app (ifm.c), optional
+        if (sdr_rcv_ifm_hook) sdr_rcv_ifm_hook(k, rcv->buff[k]->data + base, rcv->N, rcv->fs);
+#endif
     }
     // combine RF CH IF data into array CH IF data (multi-CH RAW formats)
     if (rcv->fmt == SDR_FMT_RAW8  || rcv->fmt == SDR_FMT_RAW16 ||
@@ -1945,6 +1956,7 @@ void sdr_rcv_setopt(const char *opt, double value)
     extern double sdr_t_dll, sdr_b_dll, sdr_b_pll, sdr_b_fll_w, sdr_b_fll_n;
     extern double sdr_max_dop, sdr_thres_cn0_l, sdr_thres_cn0_u, sdr_thres_pli;
     extern int sdr_bump_jump, sdr_lost_th;
+    extern double sdr_smooth;
     if      (!strcmp(opt, "epoch"      )) sdr_epoch       = value;
     else if (!strcmp(opt, "lag_epoch"  )) sdr_lag_epoch   = value;
     else if (!strcmp(opt, "el_mask"    )) sdr_el_mask     = value;
@@ -1966,5 +1978,6 @@ void sdr_rcv_setopt(const char *opt, double value)
     else if (!strcmp(opt, "lost_th"    )) sdr_lost_th     = (int)value;
     else if (!strcmp(opt, "bump_jump"  )) sdr_bump_jump = (int)value;
     else if (!strcmp(opt, "max_acq"    )) sdr_max_acq     = value;
+    else if (!strcmp(opt, "smooth"     )) sdr_smooth      = value;   // EliseSDR: Hatch filter (s)
     else fprintf(stderr, "sdr_rcv_setopt error opt=%s\n", opt);
 }

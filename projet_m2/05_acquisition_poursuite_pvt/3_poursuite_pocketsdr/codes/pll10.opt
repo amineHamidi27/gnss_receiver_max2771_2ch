@@ -1,0 +1,5 @@
+# PLL 10 Hz (FLL 10/5, DLL 0.5) : compromis recommande apres la modif du TCXO (experiments/261010_tcxo_test)
+b_pll = 10
+b_fll_w = 10
+b_fll_n = 5
+b_dll = 0.5

@@ -75,3 +75,22 @@ android_app/*/local.properties
 
 # Pocket SDR (T. Takasu) : copie locale, 935 Mo, voir https://github.com/tomojitakasu/PocketSDR
 third_party/PocketSDR-master/
+
+# Kotlin compiler cache (Gradle)
+.kotlin/
+
+# --- Linux desktop app ---
+*.deb
+linux_app/*/.gradle/
+linux_app/*/build/
+
+# --- Positions personnelles (coordonnees absolues) : jamais sur GitHub ---
+data/acq_*/
+projet_m2/**/*.nmea
+projet_m2/**/pocket_trk*.log
+projet_m2/**/*_console.txt
+projet_m2/**/test_*.log
+projet_m2/**/gnss_sdr_console.log
+
+# --- Cours du prof (en ligne : http://jmfriedt.free.fr/projetM1_FX2LP_N.pdf) ---
+projet_m2/**/projetM1_FX2LP_*.pdf

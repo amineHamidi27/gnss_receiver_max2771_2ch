@@ -1,0 +1,184 @@
+options:
+  parameters:
+    author: Mohamed Amine Hamidi Touati
+    category: '[GRC Hier Blocks]'
+    description: Spectre des deux voies MAX2771 (CH1 L1, CH2 L2) depuis une capture pocket_dump INT8X2
+    generate_options: qt_gui
+    id: spectre_2voies
+    output_language: python
+    run: 'True'
+    run_options: prompt
+    title: Spectre des deux voies MAX2771
+  states:
+    coordinate: [8, 8]
+    rotation: 0
+    state: enabled
+
+blocks:
+- name: samp_rate
+  id: variable
+  parameters:
+    value: 12e6
+  states:
+    coordinate: [200, 12]
+    rotation: 0
+    state: enabled
+- name: fichier_ch1
+  id: parameter
+  parameters:
+    type: str
+    value: ../../../data/acq_261012/ch1_L1_12MHz_245s.bin
+    short_id: a
+  states:
+    coordinate: [300, 12]
+    rotation: 0
+    state: enabled
+- name: fichier_ch2
+  id: parameter
+  parameters:
+    type: str
+    value: ../../../data/acq_261012/ch2_L2_12MHz_245s.bin
+    short_id: b
+  states:
+    coordinate: [500, 12]
+    rotation: 0
+    state: enabled
+- name: src_ch1
+  id: blocks_file_source
+  parameters:
+    file: fichier_ch1
+    type: byte
+    repeat: 'True'
+    vlen: '1'
+    offset: '0'
+    length: '0'
+    begin_tag: pmt.PMT_NIL
+  states:
+    coordinate: [16, 120]
+    rotation: 0
+    state: enabled
+- name: src_ch2
+  id: blocks_file_source
+  parameters:
+    file: fichier_ch2
+    type: byte
+    repeat: 'True'
+    vlen: '1'
+    offset: '0'
+    length: '0'
+    begin_tag: pmt.PMT_NIL
+  states:
+    coordinate: [16, 260]
+    rotation: 0
+    state: enabled
+- name: iq_ch1
+  id: blocks_interleaved_char_to_complex
+  parameters:
+    vector_input: 'False'
+    scale_factor: '1.0'
+  states:
+    coordinate: [220, 130]
+    rotation: 0
+    state: enabled
+- name: iq_ch2
+  id: blocks_interleaved_char_to_complex
+  parameters:
+    vector_input: 'False'
+    scale_factor: '1.0'
+  states:
+    coordinate: [220, 270]
+    rotation: 0
+    state: enabled
+- name: conj_ch1
+  id: blocks_conjugate_cc
+  parameters: {}
+  states:
+    coordinate: [420, 130]
+    rotation: 0
+    state: enabled
+- name: conj_ch2
+  id: blocks_conjugate_cc
+  parameters: {}
+  states:
+    coordinate: [420, 270]
+    rotation: 0
+    state: enabled
+- name: cadence_ch1
+  id: blocks_throttle2
+  parameters:
+    type: complex
+    samples_per_second: samp_rate
+    vlen: '1'
+    ignoretag: 'True'
+    limit: auto
+    maximum: '0.1'
+  states:
+    coordinate: [560, 130]
+    rotation: 0
+    state: enabled
+- name: cadence_ch2
+  id: blocks_throttle2
+  parameters:
+    type: complex
+    samples_per_second: samp_rate
+    vlen: '1'
+    ignoretag: 'True'
+    limit: auto
+    maximum: '0.1'
+  states:
+    coordinate: [560, 270]
+    rotation: 0
+    state: enabled
+- name: spectre
+  id: qtgui_freq_sink_x
+  parameters:
+    type: complex
+    fftsize: '4096'
+    wintype: window.WIN_BLACKMAN_hARRIS
+    fc: '0'
+    bw: samp_rate
+    name: '"CH1 (L1, bleu) et CH2 (L2, rouge), I - jQ"'
+    nconnections: '2'
+    average: '0.1'
+    ymin: '-60'
+    ymax: '10'
+    update_time: '0.2'
+    grid: 'True'
+    autoscale: 'False'
+    label1: CH1 L1
+    label2: CH2 L2
+  states:
+    coordinate: [760, 160]
+    rotation: 0
+    state: enabled
+- name: cascade_ch1
+  id: qtgui_waterfall_sink_x
+  parameters:
+    type: complex
+    fftsize: '2048'
+    wintype: window.WIN_BLACKMAN_hARRIS
+    fc: '0'
+    bw: samp_rate
+    name: '"CH1 (L1) : cascade"'
+    nconnections: '1'
+    update_time: '0.1'
+    grid: 'False'
+  states:
+    coordinate: [760, 40]
+    rotation: 0
+    state: enabled
+
+connections:
+- [src_ch1, '0', iq_ch1, '0']
+- [iq_ch1, '0', conj_ch1, '0']
+- [conj_ch1, '0', cadence_ch1, '0']
+- [cadence_ch1, '0', spectre, '0']
+- [cadence_ch1, '0', cascade_ch1, '0']
+- [src_ch2, '0', iq_ch2, '0']
+- [iq_ch2, '0', conj_ch2, '0']
+- [conj_ch2, '0', cadence_ch2, '0']
+- [cadence_ch2, '0', spectre, '1']
+
+metadata:
+  file_format: 1
+  grc_version: 3.10.9.2

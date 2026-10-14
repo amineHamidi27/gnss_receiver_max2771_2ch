@@ -47,6 +47,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hamidi.pocketsdr.core.ChannelStatus
 import com.hamidi.pocketsdr.core.ReceiverState
+import com.hamidi.pocketsdr.core.TrackPoint
 import com.hamidi.pocketsdr.data.CoordFormat
 import com.hamidi.pocketsdr.ui.MainViewModel
 import com.hamidi.pocketsdr.ui.components.Panel
@@ -62,9 +63,14 @@ import kotlin.math.sin
 @Composable
 fun PositionScreen(vm: MainViewModel) {
     val rx by vm.receiver.collectAsStateWithLifecycle()
+    val track by vm.track.collectAsStateWithLifecycle()
     val s by vm.settings.collectAsStateWithLifecycle()
     val pvt = rx.pvt
     val ctx = LocalContext.current
+    val usedChannels = rx.channels.filter { it.used }
+    val usedSatellites = usedChannels.map { it.sat }.distinct().size
+    val meanCn0 = usedChannels.map { it.cn0 }.takeIf { it.isNotEmpty() }?.average()
+    val dispersionM = horizontalDispersion(track.takeLast(30))
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Position") {
@@ -96,6 +102,23 @@ fun PositionScreen(vm: MainViewModel) {
                 CoordRow("Lat", if (fix) fmtCoord(pvt!!.latDeg, s.coordFormat, "N", "S") else "—")
                 CoordRow("Lon", if (fix) fmtCoord(pvt!!.lonDeg, s.coordFormat, "E", "W") else "—")
                 CoordRow("Height", if (fix) "%.3f m".format(pvt!!.heightM) else "—")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PositionMetric("Satellites utilisés", if (fix) "$usedSatellites / ${pvt!!.nsat}" else "—",
+                        Modifier.weight(1f))
+                    PositionMetric("C/N₀ moyen utilisé", if (fix && meanCn0 != null) "%.1f dB-Hz".format(meanCn0) else "—",
+                        Modifier.weight(1f))
+                }
+                PositionMetric(
+                    "Dispersion horizontale · 30 dernières positions",
+                    if (fix && dispersionM != null) "%.1f m".format(dispersionM) else "En attente de plusieurs époques",
+                    Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "La dispersion décrit la stabilité récente (elle augmente aussi si le récepteur bouge) ; " +
+                        "ce n’est pas une estimation de précision. C/N₀ décrit la qualité radio, pas l’erreur de position.",
+                    fontSize = 11.sp,
+                    color = Sdr.Muted,
+                )
             }
             OutlinedButton(
                 onClick = { shareLatest(ctx, File(vm.outputDir), "nmea") },
@@ -105,6 +128,7 @@ fun PositionScreen(vm: MainViewModel) {
                 Icon(SdrIcons.Download, contentDescription = null, tint = Sdr.Text)
                 Text("  Share latest NMEA log", color = Sdr.Text, fontSize = 15.sp)
             }
+
             Text("Logs are saved in ${vm.outputDir}", fontSize = 12.sp, color = Sdr.Muted)
         }
         if (isLandscape()) {
@@ -132,6 +156,29 @@ fun PositionScreen(vm: MainViewModel) {
             }
         }
     }
+}
+
+private fun horizontalDispersion(points: List<TrackPoint>): Double? {
+    if (points.size < 2) return null
+    val originLat = points.first().latDeg
+    val originLon = points.first().lonDeg
+    val metersPerDegreeLat = 111_132.0
+    val metersPerDegreeLon = 111_320.0 * kotlin.math.cos(Math.toRadians(originLat))
+    val offsets = points.map { point ->
+        val deltaLon = ((point.lonDeg - originLon + 540.0) % 360.0) - 180.0
+        Pair(
+            (point.latDeg - originLat) * metersPerDegreeLat,
+            deltaLon * metersPerDegreeLon,
+        )
+    }
+    val meanNorth = offsets.map { it.first }.average()
+    val meanEast = offsets.map { it.second }.average()
+    val variance = offsets.map { (northOffset, eastOffset) ->
+        val north = northOffset - meanNorth
+        val east = eastOffset - meanEast
+        north * north + east * east
+    }.average()
+    return kotlin.math.sqrt(variance)
 }
 
 @Composable
@@ -182,6 +229,14 @@ private fun CoordRow(label: String, value: String) {
     Row(verticalAlignment = Alignment.Bottom) {
         Text(label, Modifier.widthIn(min = 64.dp).width(64.dp), fontSize = 13.sp, color = Sdr.Muted)
         Text(value, fontSize = 22.sp, fontFamily = Sdr.Mono, color = Sdr.Text)
+    }
+}
+
+@Composable
+private fun PositionMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, fontSize = 12.sp, color = Sdr.Muted)
+        Text(value, fontSize = 16.sp, fontFamily = Sdr.Mono, color = Sdr.Text)
     }
 }
 

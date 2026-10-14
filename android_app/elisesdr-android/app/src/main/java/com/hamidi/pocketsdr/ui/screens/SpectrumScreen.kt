@@ -56,6 +56,8 @@ import com.hamidi.pocketsdr.ui.theme.Sdr
 fun SpectrumScreen(vm: MainViewModel) {
     val rx by vm.receiver.collectAsStateWithLifecycle()
     val running = rx.state == ReceiverState.RUNNING
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val itf by vm.interference.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Spectrum") {
@@ -74,8 +76,10 @@ fun SpectrumScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             rx.rfViews.forEach { v ->
-                RfChannelPanel(v, fs = rx.rf.fs, onGain = { g -> vm.setGain(v.index - 1, g) })
+                RfChannelPanel(v, fs = rx.rf.fs, onGain = { g -> vm.setGain(v.index - 1, g) },
+                               interference = itf.filter { it.ch == v.index })
             }
+            MitigationPanel(itf.filter { it.ch == 0 }, settings.ifmNotch, settings.ifmBlank, vm::setNotch, vm::setBlanking)
             Panel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     LabeledValue("Buffer", "%.0f %%".format(rx.rf.bufferUse),
@@ -89,7 +93,8 @@ fun SpectrumScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun RfChannelPanel(v: RfChannelView, fs: Double, onGain: (Int) -> Unit) {
+private fun RfChannelPanel(v: RfChannelView, fs: Double, onGain: (Int) -> Unit,
+                           interference: List<com.hamidi.pocketsdr.core.Interference> = emptyList()) {
     val color = Sdr.rfColors[(v.index - 1) % Sdr.rfColors.size]
     val complex = v.iq == 2
     Panel(contentPadding = 14) {
@@ -119,6 +124,7 @@ private fun RfChannelPanel(v: RfChannelView, fs: Double, onGain: (Int) -> Unit) 
             }
             if (v.gain >= 0) GainStepper(v.gain, onGain)
         }
+        InterferenceList("Interference CH${v.index}", interference)
     }
 }
 
@@ -228,4 +234,43 @@ private fun StepButton(label: String, onClick: () -> Unit) {
         shape = shape,
         contentPadding = PaddingValues(0.dp),
     ) { Text(label, fontSize = 20.sp, color = Sdr.Text) }
+}
+
+@Composable
+private fun InterferenceList(title: String, items: List<com.hamidi.pocketsdr.core.Interference>) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(if (items.isEmpty()) "none detected" else "${items.size} detected", fontSize = 12.sp,
+             color = if (items.isEmpty()) Sdr.Green else Sdr.Amber)
+    }
+    items.forEach { it0 ->
+        val removed = it0.notched
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(it0.type.label, fontSize = 14.sp, color = if (removed) Sdr.Green else Sdr.Text,
+                     modifier = Modifier.weight(1f))
+                if (!it0.levelDb.isNaN()) Text("+%.0f dB".format(it0.levelDb), fontSize = 12.sp,
+                                               fontFamily = Sdr.Mono, color = Sdr.Muted)
+                if (removed) Text("  removed", fontSize = 12.sp, color = Sdr.Green)
+            }
+            if (it0.detail.isNotEmpty()) Text(it0.detail, fontSize = 12.sp, fontFamily = Sdr.Mono, color = Sdr.TextSoft)
+            Text(it0.type.mitigation, fontSize = 12.sp, color = Sdr.Muted)
+        }
+    }
+}
+
+@Composable
+private fun MitigationPanel(
+    global: List<com.hamidi.pocketsdr.core.Interference>,
+    notch: Boolean, blank: Boolean,
+    onNotch: (Boolean) -> Unit, onBlank: (Boolean) -> Unit,
+) {
+    Panel(contentPadding = 14) {
+        Text("Interference mitigation (all channels)", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        if (global.isNotEmpty()) InterferenceList("Receiver", global)
+        com.hamidi.pocketsdr.ui.components.ToggleRow("Notch filters (automatic)",
+            "Cancels stable narrowband lines (up to 4 per channel)", notch, onChange = onNotch)
+        com.hamidi.pocketsdr.ui.components.ToggleRow("Pulse blanking",
+            "Zeroes 64-sample blocks whose power jumps far above normal", blank, showDivider = false, onChange = onBlank)
+    }
 }

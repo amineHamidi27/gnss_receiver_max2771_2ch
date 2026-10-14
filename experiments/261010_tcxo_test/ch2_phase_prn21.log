@@ -1,0 +1,8 @@
+  acquisition locale : pic/moyenne = 29, Doppler 2842 Hz, code à l'échantillon 16609
+PRN 21  Doppler 2842 Hz  signe porteuse -1 code +1  durée 8.0 s
+  amplitude prompt : SNR(1 ms) = 12.3 dB
+  dérive de fréquence (fit) : +25.12 Hz/s
+  phase résiduelle rms      : 552.5 deg   (bon : < 10 deg ; PLL décroche vers 20-30 deg)
+  sauts de phase > 60 deg en 1 ms : 10
+  PLI d'une PLL idéale 10 Hz : 0.95   (seuil Pocket SDR 0.25, verrouillé ≈ 0.8-1)
+  figure : experiments/261010_tcxo_test/ch2_phase_prn21.png

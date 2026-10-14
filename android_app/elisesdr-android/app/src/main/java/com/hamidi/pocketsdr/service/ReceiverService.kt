@@ -133,7 +133,7 @@ class ReceiverService : LifecycleService() {
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EliseSDR:receiver").apply {
             setReferenceCounted(false)
-            acquire()
+            acquire(WAKELOCK_MAX_MS)       // released at stop; the timeout is only a safety net
         }
     }
 
@@ -148,6 +148,7 @@ class ReceiverService : LifecycleService() {
         private const val EXTRA_DEVICE = "device"
         private const val CHANNEL_ID = "receiver"
         private const val NOTIF_ID = 1
+        private const val WAKELOCK_MAX_MS = 24L * 3600 * 1000   // longest session expected
 
         fun start(ctx: Context, device: UsbDevice) {
             val i = Intent(ctx, ReceiverService::class.java)

@@ -1,0 +1,32 @@
+### IRIDIUM DETECT ch2_iridium_60s.bin ###
+  fs=24.0 MHz  F_LO=1621.25 MHz  bande analysee 1609.3..1633.2 MHz  (spectre inverse)
+  351488 trames x 0.17 ms = 59.99 s analysees
+  plancher median = 34.4 dB, pente dans la bande Iridium = 10.0 dB   seuil = plancher local +8.0 dB
+
+  bursts detectes (bande Iridium) : 400  dont duree plausible Iridium (1-100 ms) : 213
+   t(s)   duree(ms)   freq(MHz)   SNR(dB)
+    0.000    32.94    1621.484    13.4
+    1.132    11.95    1623.849    12.9
+    2.865    49.83    1623.995    13.2
+    5.839    46.76    1622.668    14.1
+    8.002    36.52    1622.205    15.6
+   10.669     5.12    1621.092    13.3
+   16.450    77.99    1622.287    15.6
+   17.780    49.83    1622.401    13.7
+   18.226     3.58    1623.916    11.9
+   18.230    80.38    1622.316    17.5
+   18.460    66.05    1621.555    16.0
+   18.526     3.41    1624.742    11.2
+   18.530    13.65    1621.476    12.5
+   18.543    31.23    1622.832    15.3
+   18.678    48.98    1621.854    14.2
+   20.145    83.97    1621.842    15.9
+   20.230    83.29    1623.963    17.4
+   20.480    28.50    1623.102    12.3
+   20.780    48.30    1622.926    16.7
+   20.828     5.97    1623.318    12.0
+
+=== VERDICT ===
+  -> IRIDIUM PROBABLE : 213 bursts transitoires sur 39 frequences de la bande 1616-1626.5 MHz.
+
+  spectrogramme -> experiments/261009_tcxo_channel_test/ch2_iridium_detect_60s.png

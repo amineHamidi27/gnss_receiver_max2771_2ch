@@ -10,9 +10,10 @@ reçue en fonction de la fréquence -> réponse antenne active + LNA + filtres.
 La puissance est estimée à partir des échantillons 2 bits : avec un seuil fixe T,
 P(|x| = 3) = erfc(T / (sigma*sqrt(2)))  =>  sigma/T = 1 / (sqrt(2) * erfcinv(p)).
 Valable pour 2 % < p < 45 % ; hors de cette plage, ajuster --gain.
+Les largeurs de filtre disponibles sont 2.5, 8.7, 4.2, 23.4, 36 et 16.4 MHz.
 
 Usage :
-  python3 lo_sweep.py --ch 2 --start 1150 --stop 1620 --step 10 --gain 40
+  python3 lo_sweep.py --ch 2 --start 1150 --stop 1620 --step 10 --gain 40 --bw 8.7
 """
 import argparse
 import os
@@ -27,11 +28,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
-BASE_CONF = os.path.join(ROOT, "software/configs/pocketsdr/pocket_board_L1L5_24MHz.conf")
+DEFAULT_CONF = os.path.join(ROOT, "software/configs/pocketsdr/pocket_board_L1L5_24MHz.conf")
 PSDR = os.environ.get("PSDR", os.path.expanduser("~/Desktop/PocketSDR-master/PocketSDR"))
 DUMP = os.path.join(PSDR, "app/pocket_dump/pocket_dump")
 
 GPS_BANDS = {"L5/E5a": 1176.45, "E5b": 1207.14, "L2": 1227.60, "E6": 1278.75, "L1/E1": 1575.42, "G1": 1602.0}
+FILTER_BW = {2.5: 0, 8.7: 1, 4.2: 2, 23.4: 3, 36.0: 4, 16.4: 7}
 
 
 def make_conf(base, ch, overrides):
@@ -70,6 +72,9 @@ def main():
     ap.add_argument("--step", type=float, default=10)
     ap.add_argument("--gain", type=int, default=40, help="GAININ fixe (0-63, ~1 dB/pas)")
     ap.add_argument("--lna", type=int, default=None, help="LNAMODE forcé (0 haut, 1 bas)")
+    ap.add_argument("--conf", default=DEFAULT_CONF, help="configuration MAX2771 de base")
+    ap.add_argument("--bw", type=float, choices=FILTER_BW, default=4.2,
+                    help="largeur du filtre IF en MHz (valeurs MAX2771, défaut 4.2)")
     ap.add_argument("--tsec", type=float, default=0.4)
     ap.add_argument("--png", default=os.path.join(ROOT, "lo_sweep.png"))
     a = ap.parse_args()
@@ -82,9 +87,9 @@ def main():
         lna = a.lna if a.lna is not None else (1 if low else 0)
         ov = {"NDIV": ndiv, "RDIV": rdiv, "FDIV": 0, "INT_PLL": 1, "LOBAND": 1 if low else 0,
               "LNAMODE": lna, "MIXERMODE": lna, "AGCMODE": 2, "GAININ": a.gain,
-              "FBW": 2, "FCENX": 0, "FCEN": 0}
+              "FBW": FILTER_BW[a.bw], "FCENX": 0, "FCEN": 0}
         conf = os.path.join(tmp, "sweep.conf")
-        open(conf, "w").write(make_conf(BASE_CONF, a.ch, ov))
+        open(conf, "w").write(make_conf(a.conf, a.ch, ov))
         files = [os.path.join(tmp, f"ch{i}.bin") for i in (1, 2)]
         subprocess.run([DUMP, "-t", str(a.tsec), "-q", "-c", conf] + files,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
@@ -100,7 +105,7 @@ def main():
             ax.text(f, ax.get_ylim()[1], name, rotation=90, va="top", ha="right", fontsize=8)
     ax.set_xlabel("F_LO (MHz)")
     ax.set_ylabel("puissance relative (dB)")
-    ax.set_title(f"Balayage CH{a.ch}, gain PGA fixe = {a.gain}, filtre 4,2 MHz")
+    ax.set_title(f"Balayage CH{a.ch}, gain PGA fixe = {a.gain}, filtre {a.bw:g} MHz")
     ax.grid(alpha=0.3)
     fig.tight_layout()
     fig.savefig(a.png, dpi=110)

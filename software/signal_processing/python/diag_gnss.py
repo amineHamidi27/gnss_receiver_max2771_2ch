@@ -102,7 +102,7 @@ def acquire(I, Q, fs_mhz, fi_mhz, prns, ionly, ms=4, dop=5000, dstep=250):
     if ionly:
         x = I.astype(np.complex64)
     else:
-        x = (I + 1j*Q).astype(np.complex64)
+        x = (I - 1j*Q).astype(np.complex64)   # I - jQ: the MAX2771 spectrum is mirrored: Pocket SDR reads INT8X2 files as I - jQ (sdr_rcv.c, 'Q-inverted')
     x = x - x.mean()                              # retire le DC (sinon faux pic a Doppler 0)
     need = Ns*nepoch
     if len(x) < need:
@@ -174,7 +174,7 @@ def main():
           f"{'(I-only/reel)' if a.ionly else '(IQ complexe)'}")
 
     health(I, Q)
-    x = I.astype(np.complex64) if a.ionly else (I+1j*Q)
+    x = I.astype(np.complex64) if a.ionly else (I-1j*Q)   # I - jQ (MAX2771 spectrum mirrored)
     spectrum(x, a.fs)
 
     prns = parse_prns(a.prn)

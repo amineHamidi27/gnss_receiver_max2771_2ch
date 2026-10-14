@@ -1,0 +1,8 @@
+# PLL 10 Hz (FLL 10/5, DLL 0.5) : compromis recommande apres la modif du TCXO (experiments/261010_tcxo_test)
+b_pll = 10
+b_fll_w = 10
+b_fll_n = 5
+b_dll = 0.5
+# Masque d elevation 5 deg (voir pll20_el5.opt). PLL 10 Hz : L2CM integre 20 ms, Bn x T <= 0,25 impose Bn <= 12 Hz
+# (a 20 Hz, Pocket SDR perd L2CM en 2-3 s).
+el_mask = 5

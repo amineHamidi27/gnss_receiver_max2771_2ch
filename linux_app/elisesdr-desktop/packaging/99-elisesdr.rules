@@ -1,0 +1,6 @@
+# EliseSDR / Pocket SDR front-end (MAX2771 + Cypress EZ-USB): access without root.
+#   sudo cp 99-elisesdr.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+# 04b4:1004 = FX2LP with the Pocket SDR firmware, 04b4:00f1 = FX3, 04b4:8613 = blank FX2 (firmware loaded by the app)
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="1004", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="00f1", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="8613", MODE="0666", TAG+="uaccess"

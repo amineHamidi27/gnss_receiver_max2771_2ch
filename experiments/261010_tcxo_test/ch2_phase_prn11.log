@@ -1,0 +1,8 @@
+  acquisition locale : pic/moyenne = 10, Doppler 573 Hz, code à l'échantillon 23760
+PRN 11  Doppler 573 Hz  signe porteuse -1 code +1  durée 8.0 s
+  amplitude prompt : SNR(1 ms) = 11.2 dB
+  dérive de fréquence (fit) : +15.80 Hz/s
+  phase résiduelle rms      : 594.3 deg   (bon : < 10 deg ; PLL décroche vers 20-30 deg)
+  sauts de phase > 60 deg en 1 ms : 67
+  PLI d'une PLL idéale 10 Hz : 0.91   (seuil Pocket SDR 0.25, verrouillé ≈ 0.8-1)
+  figure : experiments/261010_tcxo_test/ch2_phase_prn11.png

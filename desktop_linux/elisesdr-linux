@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+JAVA_BIN=${JAVA_HOME:+$JAVA_HOME/bin/java}
+if [ -z "${JAVA_BIN:-}" ]; then
+    JAVA_BIN=java
+fi
+exec "$JAVA_BIN" \
+    -Djava.library.path="$APP_HOME/lib/native" \
+    -Delisesdr.confDir="$APP_HOME/conf" \
+    -Delisesdr.outputDir="$APP_HOME/output" \
+    -cp "$APP_HOME/lib/*" \
+    com.hamidi.pocketsdr.desktop.DesktopAppKt "$@"

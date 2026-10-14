@@ -57,6 +57,7 @@
 #define B_PLL      5.0      // band-width of PLL filter (Hz)
 #define B_FLL_W    5.0      // band-width of FLL filter (Hz) (wide)
 #define B_FLL_N    2.0      // band-width of FLL filter (Hz) (narrow)
+#define LOOP_BT_MAX 0.2     // max loop band-width x update interval (EliseSDR)
 #define MAX_DOP    5000.0   // max Doppler for acquisition (Hz)
 #define THRES_CN0_L 34.0    // C/N0 threshold (dB-Hz) (lock)
 #define THRES_CN0_U 25.0    // C/N0 threshold (dB-Hz) (lost)
@@ -649,6 +650,9 @@ static void FLL(sdr_ch_t *ch)
         double cross = IP1 * QP2 - QP1 * IP2;
         if (dot != 0.0) {
             double B = ch->lock * ch->T < T_FPULLIN_W ? sdr_b_fll_w : sdr_b_fll_n;
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+            B = MIN(B, LOOP_BT_MAX / ch->T); // long codes (L2CM 20 ms): keep the loop stable
+#endif
             double err_freq = ch->costas ? atan(cross / dot) : atan2(cross, dot);
             ch->fd -= B / 0.25 * err_freq / DPI;
         }
@@ -662,7 +666,13 @@ static void PLL(sdr_ch_t *ch, double IP, double QP, double dt, int costas)
 {
     if (IP != 0.0 || (!costas && QP != 0.0)) {
         double err_phas = (costas ? atan(QP / IP) : atan2(QP, IP)) / DPI;
-        double W = sdr_b_pll / 0.7845;
+        double B = sdr_b_pll;
+#if defined(ANDROID) || defined(ELISESDR_HOOKS)
+        // a PLL updated every dt is unstable above Bn*dt ~ 0.25: a 20 Hz PLL that suits the
+        // L1 C/A (dt 1 ms) diverges on L2CM (dt 20 ms) and the channel is lost after 2-3 s
+        B = MIN(B, LOOP_BT_MAX / dt);
+#endif
+        double W = B / 0.7845;
         ch->trk->phas_acc += W * W * W * err_phas * dt;
         ch->fd += 2.4 * W * (err_phas - ch->trk->err_phas) +
             1.1 * W * W * err_phas * dt + ch->trk->phas_acc * dt;

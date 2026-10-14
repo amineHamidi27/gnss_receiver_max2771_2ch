@@ -15,6 +15,7 @@
 //
 #include <jni.h>
 #include <math.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include <unistd.h>
 #include "pocket_sdr.h"
@@ -31,6 +32,18 @@
 static sdr_rcv_t *g_rcv = NULL;
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int g_init = 0;
+
+// receiver access for the other JNI files (iridium_bursts.c): lock, then g_rcv (may be NULL)
+sdr_rcv_t *jni_rcv_lock(void)
+{
+    pthread_mutex_lock(&g_mtx);
+    return g_rcv;
+}
+
+void jni_rcv_unlock(void)
+{
+    pthread_mutex_unlock(&g_mtx);
+}
 
 // ---- stdout/stderr -> logcat ------------------------------------------------
 // Pocket SDR reports errors with fprintf(stderr, ...). On Android stderr goes
@@ -342,8 +355,9 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeGetChannels)(JNIEnv *env, jclass cls)
 }
 
 // PVT solution, tab separated:
-//   time(GPST) lat_deg lon_deg height_m nsat_used nsat stat
+//   time(GPST) lat_deg lon_deg height_m nsat_used nsat stat vE vN vU
 // stat: RTKLIB solution quality (0: none, 1: fix, 2: float, 5: single, ...)
+// vE vN vU: receiver velocity (m/s, east/north/up) estimated from the Dopplers (RTKLIB estvel)
 JNIEXPORT jstring JNICALL JNI_FN(nativeGetPvt)(JNIEnv *env, jclass cls)
 {
     char buff[256] = "";
@@ -352,12 +366,13 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeGetPvt)(JNIEnv *env, jclass cls)
     if (g_rcv && g_rcv->state && g_rcv->pvt) {
         sdr_pvt_t *pvt = g_rcv->pvt;
         char tstr[64] = "";
-        double pos[3] = {0};
+        double pos[3] = {0}, enu[3] = {0};
         int stat = 0, ns = 0;
         sdr_mutex_lock(&pvt->mtx);
         if (norm(pvt->sol->rr, 3) > 1e-6) {
             time2str(pvt->sol->time, tstr, 3);
             ecef2pos(pvt->sol->rr, pos);
+            ecef2enu(pos, pvt->sol->rr + 3, enu);
             stat = pvt->sol->stat;
         } else {
             time2str(pvt->time, tstr, 3);
@@ -365,8 +380,8 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeGetPvt)(JNIEnv *env, jclass cls)
         ns = pvt->sol->ns;
         int nsat = pvt->nsat;
         sdr_mutex_unlock(&pvt->mtx);
-        snprintf(buff, sizeof(buff), "%s\t%.9f\t%.9f\t%.3f\t%d\t%d\t%d", tstr,
-            pos[0] * R2D, pos[1] * R2D, pos[2], ns, nsat, stat);
+        snprintf(buff, sizeof(buff), "%s\t%.9f\t%.9f\t%.3f\t%d\t%d\t%d\t%.3f\t%.3f\t%.3f", tstr,
+            pos[0] * R2D, pos[1] * R2D, pos[2], ns, nsat, stat, enu[0], enu[1], enu[2]);
     }
     pthread_mutex_unlock(&g_mtx);
     return (*env)->NewStringUTF(env, buff);
@@ -433,4 +448,305 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeSetGain)(JNIEnv *env, jclass cls,
     int ok = g_rcv ? sdr_rcv_set_gain(g_rcv, ch, gain) : 0;
     pthread_mutex_unlock(&g_mtx);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// ---- Iridium / wideband spectrogram -----------------------------------------
+// Position of the last spectrogram in the IF stream (absolute sample index of row 0
+// and samples per row), so that a burst seen on row r can be grabbed afterwards.
+static int  g_spec_ch = 0;
+static long g_spec_s0 = -1, g_spec_row = 0;
+
+// Spectrogram of RF channel ch (1-based): nrow time rows x nfft frequency bins,
+// dB, fftshifted (bin 0 = LO - fs/2). winMs of IF samples are read from the ring
+// buffer, split into nfft-point Hann-windowed FFTs, grouped into nrow rows by
+// max-hold. Returns rows*nfft floats (rows = len/nfft); empty if not running.
+// Used by the Iridium page (waterfall + burst detection) and any wideband view.
+JNIEXPORT jfloatArray JNICALL JNI_FN(nativeSpectrogram)(JNIEnv *env, jclass cls,
+    jint ch, jint nfft, jint nrow, jdouble winMs)
+{
+    jfloatArray empty = (*env)->NewFloatArray(env, 0);
+    if (nfft < 64 || nfft > 8192 || nrow < 1 || nrow > 1024) return empty;
+
+    pthread_mutex_lock(&g_mtx);
+    if (!g_rcv || !g_rcv->state || ch < 1 || ch > g_rcv->nrfch) {
+        pthread_mutex_unlock(&g_mtx);
+        return empty;
+    }
+    double fs = g_rcv->fs;
+    sdr_buff_t *buff = g_rcv->buff[ch - 1];
+    int bN = buff->N, iq = buff->IQ;
+    long nsamp = (long)(fs * winMs * 1e-3);
+    int frames = (int)(nsamp / nfft);
+    if (frames < 1) frames = 1;
+    if (frames > nrow * 256) frames = nrow * 256;      // cap work
+    int fpr = frames / nrow; if (fpr < 1) fpr = 1;
+    int rows = frames / fpr; if (rows > nrow) rows = nrow;
+
+    sdr_mutex_lock(&g_rcv->mtx);
+    int64_t ix = g_rcv->ix;
+    sdr_mutex_unlock(&g_rcv->mtx);
+    long s0 = ix * g_rcv->N - (long)frames * nfft;
+    if (s0 < 0) { pthread_mutex_unlock(&g_mtx); return empty; }
+
+    sdr_cpx_t *c1 = sdr_cpx_malloc(nfft), *c2 = sdr_cpx_malloc(nfft);
+    float *win = (float *)malloc(sizeof(float) * nfft);
+    float *row = (float *)malloc(sizeof(float) * nfft);
+    float *out = (float *)malloc(sizeof(float) * (size_t)rows * nfft);
+    if (!c1 || !c2 || !win || !row || !out) {
+        sdr_cpx_free(c1); sdr_cpx_free(c2); free(win); free(row); free(out);
+        pthread_mutex_unlock(&g_mtx);
+        return empty;
+    }
+    for (int k = 0; k < nfft; k++) win[k] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * k / (nfft - 1));
+
+    int half = nfft / 2, r = 0, inrow = 0;
+    for (int k = 0; k < nfft; k++) row[k] = -1e9f;
+    for (int f = 0; f < frames && r < rows; f++) {
+        for (int k = 0; k < nfft; k++) {
+            long s = s0 + (long)f * nfft + k;
+            sdr_cpx8_t d = buff->data[(int)(s % bN)];
+            c1[k][0] = (float)SDR_CPX8_I(d) * win[k];
+            c1[k][1] = (iq == 2 ? (float)SDR_CPX8_Q(d) : 0.0f) * win[k];
+        }
+        if (!sdr_cpx_fft(c1, nfft, SDR_FFT_FORWARD, c2)) break;
+        for (int k = 0; k < nfft; k++) {
+            int j = (k + half) % nfft;                 // fftshift
+            float p = c2[k][0] * c2[k][0] + c2[k][1] * c2[k][1];
+            float db = 10.0f * log10f(p + 1e-9f);
+            if (db > row[j]) row[j] = db;              // max-hold within the row
+        }
+        if (++inrow >= fpr) {
+            for (int k = 0; k < nfft; k++) { out[(size_t)r * nfft + k] = row[k]; row[k] = -1e9f; }
+            r++; inrow = 0;
+        }
+    }
+    sdr_cpx_free(c1); sdr_cpx_free(c2); free(win); free(row);
+    g_spec_ch = ch; g_spec_s0 = s0; g_spec_row = (long)fpr * nfft;
+    pthread_mutex_unlock(&g_mtx);
+
+    jfloatArray arr = (*env)->NewFloatArray(env, (jsize)r * nfft);
+    (*env)->SetFloatArrayRegion(env, arr, 0, (jsize)r * nfft, out);
+    free(out);
+    return arr;
+}
+
+// ---- Continuous narrow-band downconverter (Inmarsat page) ---------------------
+// Follows RF channel ch (1-based) sample by sample from the ring buffer: downmix by
+// offsetHz (NCO), boxcar-decimate by D1 to ~960 kS/s, FIR low-pass (+-16 kHz) and
+// decimate by DDC_D2 -> ~48 kS/s complex. Each nativeDdcRead() returns the samples
+// produced since the previous call (interleaved I/Q floats), so the stream has no gaps
+// unless the reader falls more than the ring buffer behind (then it restarts, g_ddc_gaps).
+#define DDC_D2   20
+#define DDC_NTAP 127
+static int     g_ddc_ch = 0, g_ddc_d1 = 1;
+static int64_t g_ddc_s = -1;                  // next IF sample index to read
+static double  g_ddc_off = 0.0, g_ddc_rr = 1.0, g_ddc_ri = 0.0;   // NCO rotor
+static float   g_ddc_h[DDC_NTAP], g_ddc_xr[DDC_NTAP], g_ddc_xi[DDC_NTAP];
+static int     g_ddc_xk = 0, g_ddc_n2 = 0, g_ddc_gaps = 0;
+
+JNIEXPORT jboolean JNICALL JNI_FN(nativeDdcStart)(JNIEnv *env, jclass cls,
+    jint ch, jdouble offsetHz)
+{
+    pthread_mutex_lock(&g_mtx);
+    if (!g_rcv || !g_rcv->state || ch < 1 || ch > g_rcv->nrfch) {
+        pthread_mutex_unlock(&g_mtx); return JNI_FALSE;
+    }
+    double fs = g_rcv->fs;
+    g_ddc_d1 = (int)floor(fs / (48000.0 * DDC_D2) + 0.5);
+    if (g_ddc_d1 < 1) g_ddc_d1 = 1;
+    double f1 = fs / g_ddc_d1, fc = 16e3 / f1;            // normalised cut-off
+    double sum = 0.0;
+    for (int k = 0; k < DDC_NTAP; k++) {                  // Hamming-windowed sinc
+        double m = k - (DDC_NTAP - 1) / 2.0;
+        double h = (m == 0.0) ? 2.0 * fc : sin(2.0 * M_PI * fc * m) / (M_PI * m);
+        h *= 0.54 - 0.46 * cos(2.0 * M_PI * k / (DDC_NTAP - 1));
+        g_ddc_h[k] = (float)h; sum += h;
+    }
+    for (int k = 0; k < DDC_NTAP; k++) { g_ddc_h[k] /= (float)sum; g_ddc_xr[k] = g_ddc_xi[k] = 0.0f; }
+    sdr_mutex_lock(&g_rcv->mtx);
+    g_ddc_s = g_rcv->ix * g_rcv->N;                       // start from now
+    sdr_mutex_unlock(&g_rcv->mtx);
+    g_ddc_ch = ch; g_ddc_off = offsetHz; g_ddc_rr = 1.0; g_ddc_ri = 0.0;
+    g_ddc_xk = g_ddc_n2 = g_ddc_gaps = 0;
+    pthread_mutex_unlock(&g_mtx);
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeDdcStop)(JNIEnv *env, jclass cls)
+{
+    pthread_mutex_lock(&g_mtx);
+    g_ddc_ch = 0; g_ddc_s = -1;
+    pthread_mutex_unlock(&g_mtx);
+}
+
+// output sample rate (Hz) of the downconverter, 0 if not started
+JNIEXPORT jdouble JNICALL JNI_FN(nativeDdcRate)(JNIEnv *env, jclass cls)
+{
+    double r = (g_rcv && g_ddc_ch) ? g_rcv->fs / g_ddc_d1 / DDC_D2 : 0.0;
+    return r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeDdcGaps)(JNIEnv *env, jclass cls) { return g_ddc_gaps; }
+
+JNIEXPORT jfloatArray JNICALL JNI_FN(nativeDdcRead)(JNIEnv *env, jclass cls)
+{
+    jfloatArray empty = (*env)->NewFloatArray(env, 0);
+    pthread_mutex_lock(&g_mtx);
+    int ch = g_ddc_ch;
+    if (!g_rcv || !g_rcv->state || ch < 1 || ch > g_rcv->nrfch || g_ddc_s < 0) {
+        pthread_mutex_unlock(&g_mtx); return empty;
+    }
+    double fs = g_rcv->fs;
+    sdr_buff_t *buff = g_rcv->buff[ch - 1];
+    int bN = buff->N, iq = buff->IQ, d1 = g_ddc_d1;
+    sdr_mutex_lock(&g_rcv->mtx);
+    int64_t s_end = g_rcv->ix * g_rcv->N;
+    sdr_mutex_unlock(&g_rcv->mtx);
+    if (s_end - g_ddc_s > (int64_t)bN - g_rcv->N) {       // fell behind: restart from now
+        g_ddc_s = s_end; g_ddc_gaps++;
+    }
+    int64_t n = s_end - g_ddc_s;
+    int64_t nmax = (int64_t)(fs * 2.0);                     // at most 2 s per call
+    if (n > nmax) n = nmax;
+    n -= n % d1;
+    int nout_max = (int)(n / d1 / DDC_D2) + 2;
+    float *out = (float *)malloc(sizeof(float) * 2 * nout_max);
+    if (!out || n <= 0) { free(out); pthread_mutex_unlock(&g_mtx); return empty; }
+
+    // NCO step exp(-j 2 pi off / fs), rotor renormalised every block
+    double sr = cos(-2.0 * M_PI * g_ddc_off / fs), si = sin(-2.0 * M_PI * g_ddc_off / fs);
+    double rr = g_ddc_rr, ri = g_ddc_ri;
+    int o = 0;
+    for (int64_t b = 0; b < n; b += d1) {
+        double ar = 0.0, ai = 0.0;
+        for (int k = 0; k < d1; k++) {
+            sdr_cpx8_t d = buff->data[(int)((g_ddc_s + b + k) % bN)];
+            double I = (double)SDR_CPX8_I(d), Q = (iq == 2 ? (double)SDR_CPX8_Q(d) : 0.0);
+            ar += I * rr - Q * ri;
+            ai += I * ri + Q * rr;
+            double t = rr * sr - ri * si; ri = rr * si + ri * sr; rr = t;
+        }
+        double mag = sqrt(rr * rr + ri * ri); rr /= mag; ri /= mag;
+        // stage 2: FIR history (circular) at fs/d1, output every DDC_D2 samples
+        g_ddc_xr[g_ddc_xk] = (float)(ar / d1); g_ddc_xi[g_ddc_xk] = (float)(ai / d1);
+        g_ddc_xk = (g_ddc_xk + 1) % DDC_NTAP;
+        if (++g_ddc_n2 >= DDC_D2) {
+            g_ddc_n2 = 0;
+            float yr = 0.0f, yi = 0.0f;
+            for (int k = 0; k < DDC_NTAP; k++) {
+                int j = (g_ddc_xk + k) % DDC_NTAP;
+                yr += g_ddc_h[k] * g_ddc_xr[j]; yi += g_ddc_h[k] * g_ddc_xi[j];
+            }
+            if (o < nout_max) { out[2 * o] = yr; out[2 * o + 1] = yi; o++; }
+        }
+    }
+    g_ddc_s += n; g_ddc_rr = rr; g_ddc_ri = ri;
+    pthread_mutex_unlock(&g_mtx);
+
+    jfloatArray arr = (*env)->NewFloatArray(env, 2 * o);
+    (*env)->SetFloatArrayRegion(env, arr, 0, 2 * o, out);
+    free(out);
+    return arr;
+}
+
+// ---- Iridium baseband grab --------------------------------------------------
+// Downmix RF channel ch (1-based) by offsetHz, low-pass (boxcar) and decimate by
+// `decim`, over durMs of IF starting preMs before row `row` of the last spectrogram
+// of this channel (row < 0: the last durMs). Returns interleaved float I/Q at
+// fs/decim, ready for DQPSK demodulation. Empty if the samples are no longer in the
+// ring buffer. For the Iridium page (frame sync, public frames).
+JNIEXPORT jfloatArray JNICALL JNI_FN(nativeIridiumGrab)(JNIEnv *env, jclass cls,
+    jint ch, jdouble offsetHz, jdouble durMs, jint decim, jint row, jdouble preMs)
+{
+    jfloatArray empty = (*env)->NewFloatArray(env, 0);
+    if (decim < 1 || decim > 4096) return empty;
+
+    pthread_mutex_lock(&g_mtx);
+    if (!g_rcv || !g_rcv->state || ch < 1 || ch > g_rcv->nrfch) {
+        pthread_mutex_unlock(&g_mtx); return empty;
+    }
+    double fs = g_rcv->fs;
+    sdr_buff_t *buff = g_rcv->buff[ch - 1];
+    int bN = buff->N, iq = buff->IQ;
+    long nsamp = (long)(fs * durMs * 1e-3);
+    nsamp -= nsamp % decim;
+    int nout = (int)(nsamp / decim);
+    if (nout < 4 || nout > 200000) { pthread_mutex_unlock(&g_mtx); return empty; }
+
+    sdr_mutex_lock(&g_rcv->mtx);
+    int64_t ix = g_rcv->ix;
+    sdr_mutex_unlock(&g_rcv->mtx);
+    long s_end = ix * g_rcv->N;                // samples written so far
+    long s0 = s_end - nsamp;
+    if (row >= 0) {                             // burst of the last spectrogram
+        if (ch != g_spec_ch || g_spec_s0 < 0) { pthread_mutex_unlock(&g_mtx); return empty; }
+        s0 = g_spec_s0 + (long)row * g_spec_row - (long)(fs * preMs * 1e-3);
+        if (s0 + nsamp > s_end) s0 = s_end - nsamp;           // not written yet: latest
+    }
+    if (s0 < 0 || s_end - s0 > bN - (long)g_rcv->N) {         // before start / overwritten
+        pthread_mutex_unlock(&g_mtx); return empty;
+    }
+
+    float *out = (float *)malloc(sizeof(float) * 2 * nout);
+    if (!out) { pthread_mutex_unlock(&g_mtx); return empty; }
+
+    double w = -2.0 * M_PI * offsetHz / fs;   // downmix rotor
+    int o = 0;
+    if (decim % 8 == 0 && decim >= 16) {
+        // Two stages, so that the other Iridium channels (41.7 kHz apart, often active) do not
+        // fold onto the burst: boxcar /8 (nulls at multiples of fs/8), then a +-20 kHz FIR
+        // low-pass and /(decim/8). A single boxcar /decim attenuated them by only ~14 dB.
+        int d2 = decim / 8, n1 = (int)(nsamp / 8), nt = 8 * d2 + 1;     // FIR length ~ 8 outputs
+        float *xr = (float *)malloc(sizeof(float) * n1), *xi = (float *)malloc(sizeof(float) * n1);
+        float *h = (float *)malloc(sizeof(float) * nt);
+        if (!xr || !xi || !h) { free(xr); free(xi); free(h); free(out); pthread_mutex_unlock(&g_mtx); return empty; }
+        double sr = cos(w), si = sin(w), rr = cos(w * s0), ri = sin(w * s0);
+        for (int m = 0; m < n1; m++) {
+            double ar = 0.0, ai = 0.0;
+            for (int k = 0; k < 8; k++) {
+                long s = s0 + (long)m * 8 + k;
+                sdr_cpx8_t d = buff->data[(int)(s % bN)];
+                double I = (double)SDR_CPX8_I(d), Q = (iq == 2 ? (double)SDR_CPX8_Q(d) : 0.0);
+                ar += I * rr - Q * ri; ai += I * ri + Q * rr;
+                double t = rr * sr - ri * si; ri = rr * si + ri * sr; rr = t;
+            }
+            double mg = sqrt(rr * rr + ri * ri); rr /= mg; ri /= mg;
+            xr[m] = (float)(ar / 8); xi[m] = (float)(ai / 8);
+        }
+        double fc = 20e3 / (fs / 8), sum = 0.0;                     // normalised cut-off
+        for (int k = 0; k < nt; k++) {
+            double q = k - (nt - 1) / 2.0;
+            double v = (q == 0.0) ? 2.0 * fc : sin(2.0 * M_PI * fc * q) / (M_PI * q);
+            v *= 0.54 - 0.46 * cos(2.0 * M_PI * k / (nt - 1)); h[k] = (float)v; sum += v;
+        }
+        for (int k = 0; k < nt; k++) h[k] /= (float)sum;
+        for (int m = 0; m < nout; m++) {
+            int c = m * d2 + d2 / 2;                                 // centre of output sample m
+            float yr = 0.0f, yi = 0.0f;
+            for (int k = 0; k < nt; k++) {
+                int j = c + k - (nt - 1) / 2;
+                if (j >= 0 && j < n1) { yr += h[k] * xr[j]; yi += h[k] * xi[j]; }
+            }
+            out[o++] = yr; out[o++] = yi;
+        }
+        free(xr); free(xi); free(h);
+    } else for (int m = 0; m < nout; m++) {
+        double ar = 0.0, ai = 0.0;
+        for (int k = 0; k < decim; k++) {
+            long s = s0 + (long)m * decim + k;
+            sdr_cpx8_t d = buff->data[(int)(s % bN)];
+            double I = (double)SDR_CPX8_I(d), Q = (iq == 2 ? (double)SDR_CPX8_Q(d) : 0.0);
+            double ph = w * s, c = cos(ph), sn = sin(ph);
+            ar += I * c - Q * sn;             // (I+jQ) * exp(j ph)
+            ai += I * sn + Q * c;
+        }
+        out[o++] = (float)(ar / decim);
+        out[o++] = (float)(ai / decim);
+    }
+    pthread_mutex_unlock(&g_mtx);
+
+    jfloatArray arr = (*env)->NewFloatArray(env, 2 * nout);
+    (*env)->SetFloatArrayRegion(env, arr, 0, 2 * nout, out);
+    free(out);
+    return arr;
 }

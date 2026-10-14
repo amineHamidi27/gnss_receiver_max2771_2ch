@@ -1,0 +1,16 @@
+F_LO= 1614.00 MHz  LNA=bas   P(|x|=3)= 38.4 %  puissance= +1.21 dB
+F_LO= 1615.00 MHz  LNA=bas   P(|x|=3)= 36.8 %  puissance= +0.90 dB
+F_LO= 1616.00 MHz  LNA=bas   P(|x|=3)= 34.4 %  puissance= +0.48 dB
+F_LO= 1617.00 MHz  LNA=bas   P(|x|=3)= 34.4 %  puissance= +0.47 dB
+F_LO= 1618.00 MHz  LNA=bas   P(|x|=3)= 26.9 %  puissance= -0.87 dB
+F_LO= 1619.00 MHz  LNA=bas   P(|x|=3)= 25.6 %  puissance= -1.10 dB
+F_LO= 1620.00 MHz  LNA=bas   P(|x|=3)= 18.7 %  puissance= -2.42 dB
+F_LO= 1621.00 MHz  LNA=bas   P(|x|=3)= 17.0 %  puissance= -2.75 dB
+F_LO= 1622.00 MHz  LNA=bas   P(|x|=3)= 10.5 %  puissance= -4.19 dB
+F_LO= 1623.00 MHz  LNA=bas   P(|x|=3)=  8.3 %  puissance= -4.77 dB
+F_LO= 1624.00 MHz  LNA=bas   P(|x|=3)=  4.1 %  puissance= -6.19 dB
+F_LO= 1625.00 MHz  LNA=bas   P(|x|=3)=  3.4 %  puissance= -6.52 dB
+F_LO= 1626.00 MHz  LNA=bas   P(|x|=3)=  1.0 %  puissance= -8.27 dB
+F_LO= 1627.00 MHz  LNA=bas   P(|x|=3)=  0.7 %  puissance= -8.68 dB
+F_LO= 1628.00 MHz  LNA=bas   P(|x|=3)=  0.3 %  puissance=  +nan dB
+figure : experiments/261009_tcxo_channel_test/ch2_iridium_band_sweep.png

@@ -1,0 +1,5 @@
+# PLL 30 Hz (FLL 20/10, DLL 0.5 comme pll20.opt)
+b_pll = 30
+b_fll_w = 20
+b_fll_n = 10
+b_dll = 0.5

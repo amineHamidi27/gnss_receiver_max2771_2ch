@@ -65,7 +65,7 @@ def main():
     n_ms, nblk = int(fs / 1000), int(a.dur * 1000)
     if iq == 2:
         raw = np.fromfile(a.file, np.int8, count=2 * (nblk + 1) * n_ms, offset=2 * int(a.toff * fs))
-        x = (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
+        x = (raw[0::2] - 1j * raw[1::2]).astype(np.complex64)   # I - jQ: the MAX2771 spectrum is mirrored: Pocket SDR reads INT8X2 files as I - jQ (sdr_rcv.c, 'Q-inverted')
     else:  # I seul à FI : ramené en bande de base par mélange numérique
         fi = (a.fi if a.fi is not None else 2.0) * 1e6
         raw = np.fromfile(a.file, np.int8, count=(nblk + 1) * n_ms, offset=int(a.toff * fs)).astype(np.float32)

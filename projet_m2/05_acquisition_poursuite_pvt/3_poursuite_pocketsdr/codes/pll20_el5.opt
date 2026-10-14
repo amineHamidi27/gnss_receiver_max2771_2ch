@@ -1,0 +1,11 @@
+# Options pocket_trk pour la carte sdr_board_max2771 (2026-10-03)
+# Le TCXO 24 MHz de la carte fluctue de ±15-20 Hz à L1 en ~1 s (phase_check.py).
+# Avec la PLL par défaut (5 Hz) les satellites décrochent en 2-3 s ; à 20 Hz ils tiennent.
+# Usage : pocket_trk ... -opt software/configs/pocketsdr/pocket_trk_bw20.opt
+b_pll = 20      # bande PLL (Hz), défaut 5
+b_fll_w = 20    # FLL large (Hz), défaut 5
+b_fll_n = 10    # FLL étroite (Hz), défaut 2
+b_dll = 0.5     # DLL (Hz), défaut 0.25
+# Masque d elevation (deg), defaut 15 : a 15 deg, G10 (7 deg) et G29 (5 deg) sont ecartes et les 4 GPS
+# restants (tous a l ouest, 2 au zenith) donnent un GDOP de 412 > 30 : solution rejetee (capture 261012).
+el_mask = 5

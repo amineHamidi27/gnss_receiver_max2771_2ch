@@ -1,0 +1,4 @@
+# EliseSDR / PocketSDR FX2LP: allow users in plugdev to access the receiver.
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="1004", MODE="0660", GROUP="plugdev"
+# Blank Cypress FX2LP, for setups which program its firmware outside the app.
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="8613", MODE="0660", GROUP="plugdev"

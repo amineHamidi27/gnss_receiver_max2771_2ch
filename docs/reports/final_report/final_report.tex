@@ -1,0 +1,379 @@
+% Build: python3 make_figures_final.py ; pdflatex final_report.tex (twice)
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\small}
+\setlength{\tabcolsep}{5pt}
+\graphicspath{{figures/}}
+
+\title{A software GNSS receiver on a two-channel MAX2771 / FX2LP board:\\
+from raw samples to a verified RTK fix}
+\author{Mohamed Amine Hamidi Touati}
+\date{M2 project, courses 5 and 6, October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report covers the GNSS part of the project: the two-channel MAX2771 / FX2LP front end, the
+processing chain of course~5 (acquisition, tracking, navigation message, position), the RINEX and RTK
+work of course~6, and EliseSDR, the Android and Linux application in which I ported Pocket SDR and
+RTKLIB and added my own changes. My own MATLAB/Python chain reproduces Pocket SDR's tracking within
+0.3~dB of C/N0 and decodes 1879 of 1880 navigation words. Carrier smoothing and an L2-measured
+ionosphere bring a single-point position from a 25.9~m to a 2.1~m spread. Adding BeiDou on the second
+channel gives a live position spread of 4.7~m, against 16.6~m with GLONASS. The main result is an RTK
+fix in real time, on 14~October, with GPS and Galileo on L1 only and a Centipede base 400~m away. Four
+independent solutions (forward, backward and combined post-processing, and the live fix) agree within
+7~cm. Getting there required finding why the fix failed: two antennas for L1 and L2, a satellite
+entering the solution, the multipath on the GPS C/A code, and the sky. The angle-of-arrival, Android
+raw-measurement, time-transfer and TCXO-temperature tasks of course~6 are not done; section~\ref{sec:todo}
+lists them.
+\end{abstract}
+
+\section{Objectives and status}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}p{6.6cm}p{6.6cm}l@{}}
+\toprule
+Task (course) & Status & Section \\
+\midrule
+Recording, acquisition, tracking, navigation, position (5) & done, own code and Pocket SDR & \ref{sec:c5} \\
+SNR, C/N0, $E_b/N_0$, Shannon (5) & done, measured & \ref{sec:c5} \\
+Position with gnss-sdr (5) & done after fixes; parameter sweep & \ref{sec:spp} \\
+RINEX from our chain (6) & done (Pocket SDR $\to$ RTCM3 $\to$ RINEX) & \ref{sec:rtk} \\
+Mixed GPS + Galileo solution, GGTO (6) & done (GPS + Galileo in all solutions) & \ref{sec:spp} \\
+RTK with a base station & done, verified fix & \ref{sec:rtk} \\
+Port of Pocket SDR into an application & done (EliseSDR) & \ref{sec:app} \\
+TCXO drift versus temperature (6) & not done, lab test planned & \ref{sec:todo} \\
+Angle of arrival with two channels (6) & not done & \ref{sec:todo} \\
+Android raw measurements, GNSSLogger (6) & not done & \ref{sec:todo} \\
+Time transfer, MDEV (6) & not done & \ref{sec:todo} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Hardware and sampling}
+
+The board carries two MAX2771 front ends clocked by one 24~MHz TCXO, and an FX2LP USB controller.
+CH1 (SMA J1) has its high-band input wired, for L1, E1, B1 and G1. CH2 (J4) has only its low-band
+input wired, for L2, L5 and E5. CH2 still receives the L1 band (section~\ref{sec:spp} and below). Both chips take the ADC clock from CH1, so the two channels share one
+receiver clock.
+
+The sampling rate must come from an integer clock division. The fractional settings (4.092, 8,
+20~MHz) gave a Doppler of opposite sign on this board. I use 12~MHz (24/2) and wrote a 4~MHz
+configuration with an exact division by 6 ($L/(4096-M+L) = 500/3000$), which gives the same Doppler
+sign and the same velocity noise as 12~MHz (0.52 against 0.55~m/s for a static antenna) with a third
+of the data and of the processing. The MAX2771 delivers a mirrored spectrum, read as $I - jQ$.
+
+\subsection{CH2 receives both the L1 and the L2 band}
+
+CH2's MAX2771 has only its low-band LNA input wired (L2, L5, E5). Three measurements show that it
+nevertheless receives both halves of the L band:
+\begin{itemize}
+\item \textbf{Frequency sweep} (10~October, CH2 LO swept from 1190 to 1620~MHz with the L1/L2 antenna):
+power bumps around L2 and around L1/G1, the second 12 to 16~dB lower than through a high-band input.
+\item \textbf{L1 acquisition on CH2} (11~October, both chips on L1, antenna on CH2): six GPS L1 C/A
+satellites found, while CH1, without antenna, showed only noise.
+\item \textbf{Tracking in real time} (figure~\ref{fig:ch2}): with CH2 tuned to 1227.6~MHz it tracks
+GPS L2CM, with CH2 tuned to 1561.08~MHz it tracks BeiDou B1I, and with CH2 tuned to 1602~MHz it
+tracks GLONASS G1. The mean C/N0 per satellite is within $-3.2$ to $+1.6$~dB of the L1 C/A satellites
+tracked on CH1 at the same time.
+\end{itemize}
+The 12--16~dB lost in the low-band input do not show in the C/N0 because the active antenna's own
+LNA sets the noise figure: the board attenuates signal and noise together. CH2 can therefore carry a
+second frequency (L2, E5b) or a second L1-band system (B1I, G1); section~\ref{sec:spp} uses B1I to
+add BeiDou to the position.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{ch2_two_bands.png}
+\caption{Mean C/N0 per satellite (dots) and average (bar) on CH1 (blue, L1 C/A) and CH2 (orange),
+for three configurations of CH2: L2 band (L2CM) and L1 band (BeiDou B1I, GLONASS G1). Satellites
+tracked for more than 30~s after the first minute; the satellites differ between channels.}
+\label{fig:ch2}
+\end{figure}
+
+\section{Course 5: from samples to a position}
+\label{sec:c5}
+
+Report~3 gives the details; this section keeps the results. The recording is 245~s of L1 on CH1 and
+L2 on CH2, at 12~MS/s, on 12~October.
+
+\textbf{Acquisition.} Pocket SDR and my parallel code-phase search (\texttt{acquire\_l1ca.m}) find the
+same five strong GPS satellites (39 to 47~dB-Hz), with the code phase within 0.1~chip. L2CM, a 20~ms
+code, is acquired on CH2 for the same five satellites, with L1 and L2 code delays within 0.1~µs
+(figure~\ref{fig:acq}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{acq_L1_L2.png}
+\caption{Acquisition C/N0 on CH1 (L1 C/A, 32 PRNs) and CH2 (L2CM).}
+\label{fig:acq}
+\end{figure}
+
+\textbf{Tracking.} My tracker (\texttt{track\_l1ca.m}: early-prompt-late correlators, Costas PLL,
+carrier-aided DLL, FLL pull-in, C/N0 by moments) follows the satellites for 240~s. On the four
+satellites that stay in view, its C/N0 is 0.2 to 0.3~dB below Pocket SDR and its phase noise is within
+0.8° of $1/\sqrt{2\,(C/N_0)\,T}$ (figure~\ref{fig:trk}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{tracking.png}
+\caption{Doppler and C/N0 of my tracking (lines) and of Pocket SDR (dots), same recording.}
+\label{fig:trk}
+\end{figure}
+
+\textbf{Navigation message.} Bit sync by histogram, preamble with the repetition 300~bits later,
+IS-GPS-200 parity: 1879 of 1880 words pass. The decoded time of week matches the recording start, and
+the week number is 2440.
+
+\textbf{Position.} My least-squares solver gives 234 positions from my own ephemerides and
+pseudoranges. Section~\ref{sec:spp} describes how its spread went from 25.9 to 5.8~m.
+
+\textbf{SNR and C/N0.} The measured post-correlation SNR grows as $C/N_0 \times T$: 13.1~dB from 1 to
+20~ms on the strongest satellite, against 13.0~dB in theory (figure~\ref{fig:snr}). The navigation
+data use 50~bit/s of a Shannon capacity of 3 to 70~kbit/s.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{snr_integration.png}
+\caption{Post-correlation SNR against coherent integration time: measured (dots), $C/N_0 \times T$ (lines).}
+\label{fig:snr}
+\end{figure}
+
+\section{Single-point position: what improved it}
+\label{sec:spp}
+
+Figure~\ref{fig:spp} gathers the 2D spreads measured with every method.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{spp_spread.png}
+\caption{2D spread (rms) of the single-point position. Grey: my own solver on the 12~October
+recording. Blue: RTKLIB, Pocket SDR, gnss-sdr and EliseSDR.}
+\label{fig:spp}
+\end{figure}
+
+\textbf{Pocket SDR's elevation mask.} Pocket SDR gave no GPS position on the 245~s recording. Its
+default mask (15°) removed G10 (7°) and G29 (5°). The four satellites left, all on the west side seen
+from the window and two near the zenith, had a GDOP of 412, above the limit of 30, so every solution
+was rejected. With a 5° mask, Pocket SDR gives 223 positions with a 9.1~m spread.
+
+\textbf{Carrier smoothing.} Averaging the code with the change of range given by the carrier phase
+(Hatch filter, 100~s) brings my solver from 25.9 to 5.9~m. Applied to RTKLIB's single-point solver,
+which EliseSDR uses, it brings 11.2 to 7.3~m.
+
+\textbf{Ionosphere.} Comparing my pseudoranges with Pocket SDR's, satellite by satellite, showed them
+equal within 1~m; the 13~m offset of my position came from the missing ionospheric model. With L2,
+the ionosphere can be measured: $I_1 = (P_2 - P_1)/(\gamma - 1)$ with $\gamma = (f_1/f_2)^2$. Used
+directly, the ionosphere-free combination triples the code noise. Averaging $I_1$ over 4~minutes and
+subtracting it from the smoothed L1 code avoids that, on one condition: the satellite group delay
+$T_{GD}$, which RTKLIB removes from single-frequency L1 code, must be put back, otherwise it is removed
+twice ($-12$ to $+6$~ns here). With this, the GPS position has a 2.1~m spread and its mean lies 1.1~m
+from the RTK reference, against 3.1~m and 3.5~m with the broadcast model.
+
+\textbf{gnss-sdr.} With \texttt{DataTypeAdapter.inverted\_spectrum=true} for the mirrored spectrum,
+GPS + Galileo, and a false-alarm probability of $10^{-3}$, gnss-sdr gives about 170 positions within
+1 to 3~m of the RTK reference. Over a sweep of nine settings, only carrier smoothing reduced the spread
+(11.3 to 8.1~m); PLL, DLL and acquisition settings changed it by less than the run-to-run variation.
+The GNU Radio module gr-gnss diverged on our data: its acquisition gave false Dopplers for the weaker
+satellites.
+
+\textbf{BeiDou or GLONASS on CH2.} With CH2 on B1I (LO 1561.080~MHz), five BeiDou satellites are
+tracked at 33 to 45~dB-Hz, and 10 to 12 satellites are used: the live spread is 4.7~m. With CH2 on G1,
+GLONASS is received just as well, but the spread is 16.6~m. GLONASS satellites from the open west side
+show mean residuals of $-7.6$ and $+6.0$~m: each GLONASS satellite has its own frequency, and the
+channel filter delays each one differently (inter-frequency bias). R09 and R19, which come from the
+east, where the building blocks the sky, have positive residuals of 3.5 and 8.1~m: they reach the
+antenna by reflection.
+
+\section{RINEX and RTK}
+\label{sec:rtk}
+
+\subsection{Chain}
+
+Pocket SDR writes RTCM3 (\texttt{-rtcm}), and \texttt{convbin} turns it into RINEX 3. The base is
+either the IGN station BSCN (RINEX at 1~s, 400~m away) or the Centipede station ENSMM (real-time
+NTRIP, also about 400~m away). RTKLIB (\texttt{rnx2rtkp}) does the post-processing, and EliseSDR's
+engine (\texttt{rtk\_engine.c}, RTKLIB's \texttt{rtkpos}) the real time. For L1 + L2 with one receiver
+clock, a script packs the two recorded channels into Pocket SDR's two-channel RAW8 format and streams
+them through a named pipe, so that \texttt{pocket\_trk} tracks L1 and L2 in one pass without a 2.9~GB
+intermediate file. L2CM needs a PLL of at most 12~Hz ($B_n T \le 0.25$ with $T = 20$~ms); at 20~Hz
+it was lost every 2 to 3~s.
+
+\subsection{Why the fix did not come}
+
+For two days, every solution stayed float. I tested the possible causes one by one.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}p{3.5cm}p{6.2cm}p{5.6cm}@{}}
+\toprule
+Possible cause & Test & Verdict \\
+\midrule
+Base, NTRIP, RTKLIB settings & ENSMM processed as a rover against BSCN, same settings & not the cause: 99.9~\% fix at once, even GPS alone \\
+Carrier phase of Pocket SDR & two passes on one recording, started 30~s apart: double differences & not the cause: integers within 0.001~cycle \\
+Half-cycle slips (Costas loop) & phase double differences against the base, known position & not the cause: no 0.5-cycle step \\
+L2 from another antenna & same data, L1+L2 against L1 & cause: 1 fixed epoch against 169 \\
+Low satellites & same check & cause: 7 slips each for E16 (5°) and E28 (17°) \\
+A satellite entering & live session, fix lost when the 11th satellite came & cause: fixed by a 30~s lock count \\
+GPS C/A code multipath & code double differences against the base & cause: 3 to 7~m, Galileo less \\
+Window, no ground plane & sessions behind a closed window & cause: 6 to 8~dB lower C/N0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A recent issue on Pocket SDR's repository (\#97) reports a fractional carrier-phase bias when the
+intermediate frequency is not zero and channels start at different times. Our L1 channel has a zero
+IF and B1I an IF of 18~kHz (a whole number of kHz), so it does not apply, but every configuration
+must keep this property.
+
+\subsection{The verified fix}
+
+On 14~October, with a clear sky, the antenna on a metal plate, GPS + Galileo on L1, static mode,
+fix-and-hold, ratio 3, an elevation mask of 15° for ambiguity resolution and a lock count of 30~s,
+EliseSDR fixed in real time after about 5~minutes. A stable fix is not necessarily a true one, so I
+checked it by processing the same 24~minutes with the recorded base in three independent ways
+(figure~\ref{fig:fix}):
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+GPS + Galileo L1 solution & Fixed epochs & Mean minus forward fix (E / N / U, cm) \\
+\midrule
+Post-processing, forward & 992 & 0 / 0 / 0 \\
+Post-processing, backward & 936 & +6.4 / $-0.7$ / $-0.9$ \\
+Post-processing, combined & 1332 & +7.1 / $-1.9$ / $-2.2$ \\
+\textbf{EliseSDR, real time} & 861 & +6.7 / $-3.1$ / $-2.4$ \\
+\bottomrule
+\end{tabular}
+\caption{Agreement of the fixes. Backward processing converges from the other end of the data, so
+agreeing on the same integers is independent evidence.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{rtk_fix_verification.png}
+\caption{Fixed positions of each solution (one point in ten) and the convergence of the float
+solution. The GPS + Galileo solutions and the live fix coincide; the Galileo-only fixes, from 6
+satellites, fall 0.8 to 1~m away in opposite directions: they are false.}
+\label{fig:fix}
+\end{figure}
+
+The Galileo-only fixes of that afternoon were false, although they held for minutes: fix-and-hold
+keeps a wrong set of integers as steadily as a right one. A second fix, 1.7~m away after the antenna
+was moved, was followed by 15~minutes of float solution staying within 3~cm of it.
+
+\subsection{PLL bandwidth}
+
+The TCXO moves by 15 to 20~Hz at L1 within about a second, which is why the PLL runs at 10 to 20~Hz.
+Narrowing it in real time (figure~\ref{fig:pll}) keeps the strong satellites (0.2 to 0.6 losses per
+minute) but loses the weaker ones 7 to 8 times more often. Each loss is a cycle slip, so 10~Hz is
+kept. A 2026 study removes the common clock jitter before narrowing the PLL to 0.1~Hz and reaches a
+fix rate near 100~\%; a first prototype of this in Pocket SDR was unstable, because each channel runs
+in its own thread with its own delay.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\linewidth]{pll_losses.png}
+\caption{Losses of lock per minute in real time for three PLL bandwidths, same antenna and sky.}
+\label{fig:pll}
+\end{figure}
+
+\section{EliseSDR: Pocket SDR and RTKLIB in an application}
+\label{sec:app}
+
+EliseSDR is an Android application, with a Linux desktop version sharing the same code. The user
+interface and the engine control are in Kotlin (Jetpack Compose on Android, Compose Desktop on
+Linux). The receiver is Pocket SDR's C code with RTKLIB, built with one CMake file into
+\texttt{libpocketsdr\_jni.so} and called through JNI (\texttt{pocketsdr\_jni.c}); the board is opened
+with libusb from the Android USB file descriptor. Screens: device, spectrum, tracking, position, map,
+RTK, settings and a lab screen for the loop parameters (figure~\ref{fig:app}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{app_screens.jpg}
+\caption{EliseSDR on Android with the board on USB OTG (4~October, configuration
+\texttt{pocket\_board\_L1L2\_8MHz.conf}, GPS L1 C/A and Galileo E1B on CH1). From left to right:
+device and signal selection, spectra of both channels, tracked satellites (C/N0, Doppler, lock time),
+sky plot and single-point fix (9 of 10 satellites), map with track, spread and GPX export.
+Coordinates are pixelated and the map is blurred on purpose.}
+\label{fig:app}
+\end{figure}
+
+Changes to the Pocket SDR and RTKLIB sources, all marked ``EliseSDR'' in the code or compiled only
+with the \texttt{ELISESDR\_HOOKS} flag:
+\begin{itemize}
+\item \textbf{Hooks}: USB file descriptor (Android), per-epoch hook giving observations and
+ephemerides to the RTK engine, per-block hook on the IF samples for interference mitigation.
+\item \textbf{Loop stability}: each channel's loop bandwidth is capped at $B_n T \le 0.2$, so that a
+20~ms code (L2CM) does not diverge.
+\item \textbf{Single-point solution}: an L2-only or L5-only satellite fills the L1 slot with its own
+signal code; a soft constraint on the GPS-Galileo clock offset gives a position from four satellites
+of both systems; the date is taken from the system clock when only GLONASS is tracked.
+\item \textbf{Carrier smoothing} (this work): \texttt{smooth\_obs()} in \texttt{sdr\_pvt.c}, applied
+only to the copy of the observations used for the position, restarted on slips, gaps or
+code-carrier jumps; 100~s by default.
+\end{itemize}
+
+Changes in the application (this work):
+\begin{itemize}
+\item RTK engine: elevation mask of 15° for ambiguity resolution, lock count of 30~s.
+\item Map, run distance and speed use the RTK position when the RTK is in float or fix, with a line
+showing the source; the speed stays the Doppler velocity.
+\item Default elevation mask 5°.
+\item Configurations: L1/L2 at 12~MHz and at an exact 4~MHz, L1/E1 with BeiDou B1I on CH2, and with
+GLONASS G1 on CH2.
+\item A global 10~Hz PLL limit when L2CM is selected. It turned out redundant with the per-channel
+limit above and lowers the L1 bandwidth; it should be removed.
+\end{itemize}
+
+\section{Not done, and next steps}
+\label{sec:todo}
+\sloppy
+
+\begin{itemize}
+\item \textbf{TCXO versus temperature (course 6)}: the lab protocol is ready (in the
+course~6 folder, \texttt{3\_labo\_oscilloscope}): beat against a signal generator to
+see the TCXO jumps, supply ripple, ADC clock regularity, and the lock-detect lines of the two
+synthesizers.
+\item \textbf{Angle of arrival}: the two channels share the clock, but CH2 can only take the L1 band
+through its low-band input, and a phase calibration with a split signal is needed first.
+\item \textbf{Android raw measurements and time transfer with MDEV}: not started.
+\item \textbf{GPS in RTK}: integrate the GPS L1 C/A phase over 20~ms once bit sync is found, as Pocket
+SDR already does for the Galileo pilot, to reduce its noise.
+\item \textbf{Hardware}: one L1/L2 antenna with a splitter to both channels would give true
+dual-frequency RTK, the most effective way to shorten the time to fix.
+\end{itemize}
+
+\section{Conclusion}
+
+The board, with Pocket SDR, my own chain and the EliseSDR application, goes from raw 2-bit samples
+to a position, and to a verified RTK fix in real time on L1 with GPS and Galileo. The single-point
+position went from tens of metres to about 2 to 5~m through the elevation mask, carrier smoothing,
+the ionosphere measured with L2, and BeiDou on the second channel. The limits that remain are the
+low-cost antenna and TCXO, the GPS code multipath, and the time the L1-only fix takes, typically 5
+to 10~minutes.
+
+\section*{Files}
+\sloppy
+\begin{itemize}
+\item Course 5: \texttt{projet\_m2/05\_acquisition\_poursuite\_pvt/}; report~3: \texttt{docs/reports/rapport3\_cours5/}
+\item RINEX and RTK: \texttt{projet\_m2/06\_doa\_derive\_rinex/1\_rinex\_rtk/}
+\item gnss-sdr and GNU Radio: \texttt{projet\_m2/06\_doa\_derive\_rinex/2\_gnss\_sdr\_reglages/}
+\item Application: \texttt{android\_app/}, \texttt{linux\_app/}; figures: \texttt{make\_figures\_final.py}
+\end{itemize}
+
+\end{document}

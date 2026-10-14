@@ -1,0 +1,787 @@
+options:
+  parameters:
+    author: Mohamed Amine Hamidi Touati
+    catch_exceptions: 'True'
+    category: '[GRC Hier Blocks]'
+    cmake_opt: ''
+    comment: ''
+    copyright: ''
+    description: Capture pocket_dump INT8X2 12 MS/s -> 4 MS/s, 5 canaux GPS, pseudo-distances,
+      position (gr-gnss)
+    gen_cmake: 'On'
+    gen_linking: dynamic
+    generate_options: no_gui
+    hier_block_src_path: '.:'
+    id: gps_position_grgnss
+    max_nouts: '0'
+    output_language: python
+    placement: (0,0)
+    qt_qss_theme: ''
+    realtime_scheduling: ''
+    run: 'True'
+    run_command: '{python} -u {filename}'
+    run_options: run
+    sizing_mode: fixed
+    thread_safe_setters: ''
+    title: Position GPS L1 avec gr-gnss (capture MAX2771)
+    window_size: ''
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 8
+    - 8.0
+    rotation: 0
+    state: enabled
+blocks:
+- name: pll_bw_coarse
+  id: parameter
+  parameters:
+    type: eng_float
+    value: '40.0'
+    short_id: ''
+    hide: none
+    label: pll_bw_coarse
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 16
+    - 8
+    rotation: 0
+    state: enabled
+- name: pll_bw_fine
+  id: parameter
+  parameters:
+    type: eng_float
+    value: '35.0'
+    short_id: ''
+    hide: none
+    label: pll_bw_fine
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 136
+    - 8
+    rotation: 0
+    state: enabled
+- name: dll_bw_coarse
+  id: parameter
+  parameters:
+    type: eng_float
+    value: '4.0'
+    short_id: ''
+    hide: none
+    label: dll_bw_coarse
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 256
+    - 8
+    rotation: 0
+    state: enabled
+- name: dll_bw_fine
+  id: parameter
+  parameters:
+    type: eng_float
+    value: '2.0'
+    short_id: ''
+    hide: none
+    label: dll_bw_fine
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 376
+    - 8
+    rotation: 0
+    state: enabled
+- name: fichier
+  id: parameter
+  parameters:
+    type: str
+    value: ../../../data/acq_261012/ch1_L1_12MHz_245s.bin
+    short_id: ''
+    hide: none
+    label: fichier
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 496
+    - 8
+    rotation: 0
+    state: enabled
+- name: sortie
+  id: parameter
+  parameters:
+    type: str
+    value: positions_ecef.dat
+    short_id: ''
+    hide: none
+    label: sortie
+    alias: ''
+    comment: ''
+  states:
+    coordinate:
+    - 616
+    - 8
+    rotation: 0
+    state: enabled
+- name: samp_rate
+  id: variable
+  parameters:
+    value: '4000000'
+    comment: ''
+  states:
+    coordinate:
+    - 16
+    - 90
+    rotation: 0
+    state: enabled
+- name: blocks_file_source_0
+  id: blocks_file_source
+  parameters:
+    affinity: ''
+    alias: ''
+    begin_tag: pmt.PMT_NIL
+    comment: ''
+    file: fichier
+    length: '0'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    offset: '0'
+    repeat: 'False'
+    type: byte
+    vlen: '1'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 8.0
+    - 96
+    rotation: 270
+    state: true
+- name: iq
+  id: blocks_interleaved_char_to_complex
+  parameters:
+    vector_input: 'False'
+    scale_factor: '1.0'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 200
+    - 200
+    rotation: 0
+    state: enabled
+- name: conj
+  id: blocks_conjugate_cc
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 380
+    - 200
+    rotation: 0
+    state: enabled
+- name: decim
+  id: rational_resampler_xxx
+  parameters:
+    type: ccc
+    interp: '1'
+    decim: '3'
+    taps: '[]'
+    fbw: '0'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 520
+    - 200
+    rotation: 0
+    state: enabled
+- name: canal_G10
+  id: gnss_gnss_channel
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    dll_bw_coarse: dll_bw_coarse
+    dll_bw_fine: dll_bw_fine
+    identifier: '10'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: pll_bw_coarse
+    pll_bw_fine: pll_bw_fine
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 720
+    - 120
+    rotation: 0
+    state: true
+- name: canal_G12
+  id: gnss_gnss_channel
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    dll_bw_coarse: dll_bw_coarse
+    dll_bw_fine: dll_bw_fine
+    identifier: '12'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: pll_bw_coarse
+    pll_bw_fine: pll_bw_fine
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 720
+    - 210
+    rotation: 0
+    state: true
+- name: canal_G13
+  id: gnss_gnss_channel
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    dll_bw_coarse: dll_bw_coarse
+    dll_bw_fine: dll_bw_fine
+    identifier: '13'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: pll_bw_coarse
+    pll_bw_fine: pll_bw_fine
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 720
+    - 300
+    rotation: 0
+    state: true
+- name: canal_G25
+  id: gnss_gnss_channel
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    dll_bw_coarse: dll_bw_coarse
+    dll_bw_fine: dll_bw_fine
+    identifier: '25'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: pll_bw_coarse
+    pll_bw_fine: pll_bw_fine
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 720
+    - 390
+    rotation: 0
+    state: true
+- name: canal_G32
+  id: gnss_gnss_channel
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    dll_bw_coarse: dll_bw_coarse
+    dll_bw_fine: dll_bw_fine
+    identifier: '32'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system: gnss.NAVIGATION_SYSTEM_GPS
+    pll_bw_coarse: pll_bw_coarse
+    pll_bw_fine: pll_bw_fine
+    sampling_freq: samp_rate
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 720
+    - 480
+    rotation: 0
+    state: true
+- name: gnss_pseudoranges_decoder_0
+  id: gnss_pseudoranges_decoder
+  parameters:
+    add_velocity_outputs: 'False'
+    affinity: ''
+    alias: ''
+    comment: ''
+    identifier0: '10'
+    identifier1: '12'
+    identifier2: '13'
+    identifier3: '25'
+    identifier4: '32'
+    identifier5: '-1'
+    identifier6: '-1'
+    identifier7: '-1'
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    navigation_system0: gnss.NAVIGATION_SYSTEM_GPS
+    navigation_system1: gnss.NAVIGATION_SYSTEM_GPS
+    navigation_system2: gnss.NAVIGATION_SYSTEM_GPS
+    navigation_system3: gnss.NAVIGATION_SYSTEM_GPS
+    navigation_system4: gnss.NAVIGATION_SYSTEM_UNDEFINED
+    navigation_system5: gnss.NAVIGATION_SYSTEM_UNDEFINED
+    navigation_system6: gnss.NAVIGATION_SYSTEM_UNDEFINED
+    navigation_system7: gnss.NAVIGATION_SYSTEM_UNDEFINED
+    num_inputs: '5'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 1152
+    - 256.0
+    rotation: 0
+    state: true
+- name: gnss_pvt_user_0
+  id: gnss_pvt_user
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    num_inputs: '5'
+    skip_zeros: 'True'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 1384
+    - 288.0
+    rotation: 0
+    state: true
+- name: ecef_fichier
+  id: gnss_number_file_sink
+  parameters:
+    type: f64
+    vlen: '3'
+    num_inputs: '1'
+    filename: sortie
+    delimiter: '"\n"'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1300
+    - 300
+    rotation: 0
+    state: enabled
+- name: gnss_rft_0
+  id: gnss_rft
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+    rft: gnss.RFT_ECEF_TO_GCS
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 1528.0
+    - 424
+    rotation: 270
+    state: true
+- name: gnss_geojson_file_sink_1
+  id: gnss_geojson_file_sink
+  parameters:
+    affinity: ''
+    alias: ''
+    comment: ''
+    filename: '"default"'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate:
+    - 1376
+    - 712.0
+    rotation: 180
+    state: true
+- name: null_canal_G10
+  id: blocks_null_sink
+  parameters:
+    type: complex
+    vlen: '1'
+    num_inputs: '1'
+    bus_structure_sink: '[[0,],]'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1000
+    - 120
+    rotation: 0
+    state: enabled
+- name: null_canal_G12
+  id: blocks_null_sink
+  parameters:
+    type: complex
+    vlen: '1'
+    num_inputs: '1'
+    bus_structure_sink: '[[0,],]'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1000
+    - 210
+    rotation: 0
+    state: enabled
+- name: null_canal_G13
+  id: blocks_null_sink
+  parameters:
+    type: complex
+    vlen: '1'
+    num_inputs: '1'
+    bus_structure_sink: '[[0,],]'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1000
+    - 300
+    rotation: 0
+    state: enabled
+- name: null_canal_G25
+  id: blocks_null_sink
+  parameters:
+    type: complex
+    vlen: '1'
+    num_inputs: '1'
+    bus_structure_sink: '[[0,],]'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1000
+    - 390
+    rotation: 0
+    state: enabled
+- name: null_canal_G32
+  id: blocks_null_sink
+  parameters:
+    type: complex
+    vlen: '1'
+    num_inputs: '1'
+    bus_structure_sink: '[[0,],]'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 1000
+    - 480
+    rotation: 0
+    state: enabled
+- name: conv_canal_G10
+  id: gnss_type_converter
+  parameters:
+    itype: fc64
+    otype: fc32
+    vlen: '1'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 880
+    - 120
+    rotation: 0
+    state: enabled
+- name: conv_canal_G12
+  id: gnss_type_converter
+  parameters:
+    itype: fc64
+    otype: fc32
+    vlen: '1'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 880
+    - 210
+    rotation: 0
+    state: enabled
+- name: conv_canal_G13
+  id: gnss_type_converter
+  parameters:
+    itype: fc64
+    otype: fc32
+    vlen: '1'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 880
+    - 300
+    rotation: 0
+    state: enabled
+- name: conv_canal_G25
+  id: gnss_type_converter
+  parameters:
+    itype: fc64
+    otype: fc32
+    vlen: '1'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 880
+    - 390
+    rotation: 0
+    state: enabled
+- name: conv_canal_G32
+  id: gnss_type_converter
+  parameters:
+    itype: fc64
+    otype: fc32
+    vlen: '1'
+    affinity: ''
+    alias: ''
+    comment: ''
+    maxoutbuf: '0'
+    minoutbuf: '0'
+  states:
+    coordinate:
+    - 880
+    - 480
+    rotation: 0
+    state: enabled
+connections:
+- - blocks_file_source_0
+  - '0'
+  - iq
+  - '0'
+- - iq
+  - '0'
+  - conj
+  - '0'
+- - conj
+  - '0'
+  - decim
+  - '0'
+- - decim
+  - '0'
+  - canal_G10
+  - '0'
+- - canal_G10
+  - '0'
+  - gnss_pseudoranges_decoder_0
+  - '0'
+- - canal_G10
+  - clock
+  - gnss_pseudoranges_decoder_0
+  - clock
+- - canal_G10
+  - ephemeris
+  - gnss_pseudoranges_decoder_0
+  - ephemeris
+- - canal_G10
+  - '1'
+  - conv_canal_G10
+  - '0'
+- - conv_canal_G10
+  - '0'
+  - null_canal_G10
+  - '0'
+- - decim
+  - '0'
+  - canal_G12
+  - '0'
+- - canal_G12
+  - '0'
+  - gnss_pseudoranges_decoder_0
+  - '1'
+- - canal_G12
+  - clock
+  - gnss_pseudoranges_decoder_0
+  - clock
+- - canal_G12
+  - ephemeris
+  - gnss_pseudoranges_decoder_0
+  - ephemeris
+- - canal_G12
+  - '1'
+  - conv_canal_G12
+  - '0'
+- - conv_canal_G12
+  - '0'
+  - null_canal_G12
+  - '0'
+- - decim
+  - '0'
+  - canal_G13
+  - '0'
+- - canal_G13
+  - '0'
+  - gnss_pseudoranges_decoder_0
+  - '2'
+- - canal_G13
+  - clock
+  - gnss_pseudoranges_decoder_0
+  - clock
+- - canal_G13
+  - ephemeris
+  - gnss_pseudoranges_decoder_0
+  - ephemeris
+- - canal_G13
+  - '1'
+  - conv_canal_G13
+  - '0'
+- - conv_canal_G13
+  - '0'
+  - null_canal_G13
+  - '0'
+- - decim
+  - '0'
+  - canal_G25
+  - '0'
+- - canal_G25
+  - '0'
+  - gnss_pseudoranges_decoder_0
+  - '3'
+- - canal_G25
+  - clock
+  - gnss_pseudoranges_decoder_0
+  - clock
+- - canal_G25
+  - ephemeris
+  - gnss_pseudoranges_decoder_0
+  - ephemeris
+- - canal_G25
+  - '1'
+  - conv_canal_G25
+  - '0'
+- - conv_canal_G25
+  - '0'
+  - null_canal_G25
+  - '0'
+- - decim
+  - '0'
+  - canal_G32
+  - '0'
+- - canal_G32
+  - '0'
+  - gnss_pseudoranges_decoder_0
+  - '4'
+- - canal_G32
+  - clock
+  - gnss_pseudoranges_decoder_0
+  - clock
+- - canal_G32
+  - ephemeris
+  - gnss_pseudoranges_decoder_0
+  - ephemeris
+- - canal_G32
+  - '1'
+  - conv_canal_G32
+  - '0'
+- - conv_canal_G32
+  - '0'
+  - null_canal_G32
+  - '0'
+- - gnss_pseudoranges_decoder_0
+  - '0'
+  - gnss_pvt_user_0
+  - '0'
+- - gnss_pseudoranges_decoder_0
+  - '1'
+  - gnss_pvt_user_0
+  - '1'
+- - gnss_pseudoranges_decoder_0
+  - '2'
+  - gnss_pvt_user_0
+  - '2'
+- - gnss_pseudoranges_decoder_0
+  - '3'
+  - gnss_pvt_user_0
+  - '3'
+- - gnss_pseudoranges_decoder_0
+  - '4'
+  - gnss_pvt_user_0
+  - '4'
+- - gnss_pvt_user_0
+  - '0'
+  - ecef_fichier
+  - '0'
+- - gnss_pvt_user_0
+  - '0'
+  - gnss_rft_0
+  - '0'
+- - gnss_rft_0
+  - '0'
+  - gnss_geojson_file_sink_1
+  - '0'
+metadata:
+  file_format: 1
+  grc_version: 3.10.7.0

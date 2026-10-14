@@ -35,3 +35,24 @@ ou copier l'APK sur le téléphone et l'ouvrir (autoriser « installer des appli
   réapparaît en 04b4:1004. Deux autorisations USB sont demandées (FX2 vierge, puis carte).
   Après une modification du firmware : recopier `firmware/fx2lp_max2771/build/my_fw.ihx` dans
   `app/src/main/assets/firmware/` et recompiler l'APK.
+
+## RTK
+
+Onglet **RTK** (6ᵉ onglet) et page **RTK setup** (bouton *Setup*) :
+
+- **Corrections** : client NTRIP v1 intégré (`core/NtripClient.kt`). Par défaut, le réseau gratuit
+  Centipede-RTK (`caster.centipede.fr:2101`, utilisateur et mot de passe `centipede`). La liste des
+  mountpoints est téléchargée et triée par distance à la position du récepteur. Le bouton GGA envoie
+  la position au caster (nécessaire pour les mountpoints VRS).
+- **Calcul** : RTKLIB `rtkpos()` (`app/src/main/cpp/rtk_engine.c`). Les observations du rover
+  viennent de Pocket SDR à chaque époque par `sdr_pvt_epoch_hook()` (`patches/0002-rtk-epoch-hook.patch`).
+  Les observations et la position de la base viennent du RTCM3 décodé (1005/1006, MSM).
+  Les options sont : cinématique/statique, stratégie d'ambiguïté, L1 seul ou multi-fréquence,
+  seuil de ratio et constellations.
+- **Affichage** : état FIX / FLOAT / DGPS / SINGLE, lat/lon/h, σE/σN/σU, ratio, satellites,
+  longueur de la ligne de base, taux de fix, nuage de points horizontal (échelle de 2 cm à 100 m).
+- **Enregistrement** : fichier `elisesdr_<date>.pos` au format RTKLIB (lisible par RTKPLOT) dans le
+  dossier de sortie.
+
+Avec cette carte (L1 seul, TCXO instable), on obtient surtout du FLOAT. Le FIX demande une base à
+moins de 10–15 km et un TCXO stable.

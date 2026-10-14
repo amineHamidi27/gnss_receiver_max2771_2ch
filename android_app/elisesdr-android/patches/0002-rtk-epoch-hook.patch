@@ -1,0 +1,27 @@
+--- a/src/sdr_pvt.c
++++ b/src/sdr_pvt.c
+@@ -739,6 +739,13 @@
+     sdr_free(pvt);
+ }
+ 
++#ifdef ANDROID
++// per-epoch hook (observations, navigation data, single-point solution),
++// defined by the Android app for RTK; weak so that the core builds without it
++extern void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav,
++    const sol_t *sol) __attribute__((weak));
++#endif
++
+ // initialize epoch time and cycle ---------------------------------------------
+ static void init_epoch(sdr_pvt_t *pvt, int64_t ix, sdr_ch_t *ch)
+ {
+@@ -1246,6 +1253,10 @@
+         
+         // update PVT solution
+         update_sol(pvt);
++#ifdef ANDROID
++        // RTK engine of the Android app (rtk_engine.c), optional
++        if (sdr_pvt_epoch_hook) sdr_pvt_epoch_hook(pvt->obs, pvt->nav, pvt->sol);
++#endif
+         
+         sdr_rcv_array_calib(pvt->rcv, pvt->obs->data, pvt->obs->n,
+             pvt->nav, pvt->sol->rr);

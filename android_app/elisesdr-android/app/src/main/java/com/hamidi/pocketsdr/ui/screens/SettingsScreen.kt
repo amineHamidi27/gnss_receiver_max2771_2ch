@@ -45,9 +45,11 @@ private sealed interface Edit {
 }
 
 @Composable
-fun SettingsScreen(vm: MainViewModel) {
+fun SettingsScreen(vm: MainViewModel, onOpenLab: () -> Unit = {}, onOpenIridium: () -> Unit = {},
+                   onOpenInmarsat: () -> Unit = {}) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val rx by vm.receiver.collectAsStateWithLifecycle()
+    val tuner by vm.loopTuner.collectAsStateWithLifecycle()
     val locked = rx.state == ReceiverState.RUNNING || rx.state == ReceiverState.STARTING
     var edit by remember { mutableStateOf<Edit?>(null) }
 
@@ -82,6 +84,16 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
 
+            SectionLabel("Algorithm lab", Modifier.padding(start = 4.dp, top = 8.dp))
+            Panel(contentPadding = 16) {
+                ValueRow("Open the lab", "Profiles for weak signal / cold / multipath, timed tests, auto-optimise",
+                         "›", showDivider = true) { onOpenLab() }
+                ValueRow("Iridium monitor", "1616–1626.5 MHz waterfall, burst SNR and Doppler (signal only)",
+                         "›", showDivider = true) { onOpenIridium() }
+                ValueRow("Inmarsat (L-band)", "1525–1559 MHz carrier: spectrum, level, audio to the JAERO decoder",
+                         "›", showDivider = false) { onOpenInmarsat() }
+            }
+
             SectionLabel("Receiver", Modifier.padding(start = 4.dp, top = 8.dp))
             Panel(contentPadding = 16) {
                 Column {
@@ -95,20 +107,30 @@ fun SettingsScreen(vm: MainViewModel) {
                         choice("Elevation mask", masks.map { "%.0f°".format(it) }) { i ->
                             vm.updateSettings { it.copy(elMaskDeg = masks[i]) } }
                     }
+                    ToggleRow("Auto loop bandwidth",
+                        "Adapts PLL / FLL to the TCXO jitter (wind, temperature) and to C/N0",
+                        s.autoLoops, enabled = !locked) { v -> vm.updateSettings { it.copy(autoLoops = v) } }
+                    if (s.autoLoops && tuner.active) {
+                        Text("Now: PLL %.0f Hz · FLL %.0f / %.0f Hz".format(tuner.pllHz, tuner.fllWideHz, tuner.fllNarrowHz),
+                             fontSize = 13.sp, fontFamily = Sdr.Mono, color = Sdr.Green,
+                             modifier = Modifier.padding(top = 8.dp))
+                        Text(tuner.reason, fontSize = 12.sp, color = Sdr.Muted, modifier = Modifier.padding(bottom = 8.dp))
+                    }
                     val bws = listOf(2.0, 5.0, 10.0, 15.0, 20.0, 30.0)
-                    ValueRow("PLL bandwidth", "Carrier phase loop · 20 Hz with an unstable TCXO",
+                    val auto = s.autoLoops
+                    ValueRow("PLL bandwidth", if (auto) "Start value, then automatic" else "Carrier phase loop · 20 Hz with an unstable TCXO",
                         "%.0f Hz".format(s.pllBwHz)) {
                         choice("PLL bandwidth", bws.map { "%.0f Hz".format(it) }) { i ->
                             vm.updateSettings { it.copy(pllBwHz = bws[i]) } }
                     }
                     ValueRow("FLL bandwidth (wide)", "Frequency pull-in after acquisition",
-                        "%.0f Hz".format(s.fllWideHz)) {
-                        choice("FLL bandwidth (wide)", bws.map { "%.0f Hz".format(it) }) { i ->
+                        if (auto) "auto" else "%.0f Hz".format(s.fllWideHz)) {
+                        if (!auto) choice("FLL bandwidth (wide)", bws.map { "%.0f Hz".format(it) }) { i ->
                             vm.updateSettings { it.copy(fllWideHz = bws[i]) } }
                     }
                     ValueRow("FLL bandwidth (narrow)", "Frequency loop after pull-in",
-                        "%.0f Hz".format(s.fllNarrowHz)) {
-                        choice("FLL bandwidth (narrow)", bws.map { "%.0f Hz".format(it) }) { i ->
+                        if (auto) "auto" else "%.0f Hz".format(s.fllNarrowHz)) {
+                        if (!auto) choice("FLL bandwidth (narrow)", bws.map { "%.0f Hz".format(it) }) { i ->
                             vm.updateSettings { it.copy(fllNarrowHz = bws[i]) } }
                     }
                     val dlls = listOf(0.25, 0.5, 1.0, 2.0)
@@ -132,6 +154,12 @@ fun SettingsScreen(vm: MainViewModel) {
                     ValueRow("PVT interval", "Solution output period", "%.1f s".format(s.pvtIntervalSec)) {
                         choice("PVT interval", rates.map { "%.1f s".format(it) }) { i ->
                             vm.updateSettings { it.copy(pvtIntervalSec = rates[i]) } }
+                    }
+                    val smooths = listOf(0.0, 30.0, 60.0, 100.0, 200.0)
+                    ValueRow("Code smoothing", "Carrier-smoothed pseudoranges (Hatch) for the position, not RTK",
+                        if (s.codeSmoothSec > 0) "%.0f s".format(s.codeSmoothSec) else "off") {
+                        choice("Code smoothing", smooths.map { if (it > 0) "%.0f s".format(it) else "off" }) { i ->
+                            vm.updateSettings { it.copy(codeSmoothSec = smooths[i]) } }
                     }
                     ValueRow("Extra options", "Passed to the receiver (e.g. -RFCH L5I:2)",
                         s.extraOpt.ifEmpty { "none" }, showDivider = false) {

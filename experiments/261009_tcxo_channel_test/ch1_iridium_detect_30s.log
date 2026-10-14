@@ -1,0 +1,13 @@
+### IRIDIUM DETECT ch1_iridium_confirm.bin ###
+  fs=24.0 MHz  F_LO=1621.25 MHz  bande analysee 1609.3..1633.2 MHz  (spectre inverse)
+  175616 trames x 0.17 ms = 29.97 s analysees
+  plancher median = 36.3 dB, pente dans la bande Iridium = 14.1 dB   seuil = plancher local +8.0 dB
+
+  bursts detectes (bande Iridium) : 1  dont duree plausible Iridium (1-100 ms) : 0
+   t(s)   duree(ms)   freq(MHz)   SNR(dB)
+
+=== VERDICT ===
+  -> AUCUN burst : pas de signal Iridium detecte.
+     Verifier : F_LO=1621.25 applique (firmware/-c), antenne L-band, vue ciel.
+
+  spectrogramme -> experiments/261009_tcxo_channel_test/ch1_iridium_detect_30s.png

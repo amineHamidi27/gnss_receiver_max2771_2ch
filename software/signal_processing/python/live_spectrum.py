@@ -118,7 +118,7 @@ AVG_N     = [8]
 def process(raw: bytes) -> np.ndarray | None:
     samples = np.frombuffer(raw, dtype=np.int8).astype(np.float32)
     if len(samples) < 2: return None
-    iq = samples[0::2] + 1j * samples[1::2]
+    iq = samples[0::2] - 1j * samples[1::2]   # I - jQ: the MAX2771 spectrum is mirrored: Pocket SDR reads INT8X2 files as I - jQ (sdr_rcv.c, 'Q-inverted')
     n  = min(NFFT, len(iq))
     chunk = iq[:n]
     if n < NFFT:
