@@ -1,10 +1,9 @@
 # Récepteur GNSS basé sur le MAX2771
 
 Récepteur GNSS logiciel (SDR) construit autour du front-end RF **Maxim MAX2771**,
-de l'acquisition des échantillons IQ jusqu'au calcul de position, avec en parallèle
-la conception d'un front-end GNSS intégré en technologie SkyWater 130 nm (chip **TO2725**).
+de l'acquisition des échantillons IQ jusqu'au calcul de position.
 
-Auteur : Mohamed Amine Hamidi Touati — Besançon
+Auteur :Hamidi Touati
 
 ## Résultats
 
