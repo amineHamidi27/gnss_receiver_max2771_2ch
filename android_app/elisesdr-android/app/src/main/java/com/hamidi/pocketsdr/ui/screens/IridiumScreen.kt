@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +45,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hamidi.pocketsdr.core.DemodResult
 import com.hamidi.pocketsdr.core.IridiumEngine
 import com.hamidi.pocketsdr.core.IridiumMsgType
+import com.hamidi.pocketsdr.core.IridiumPdoa
 import com.hamidi.pocketsdr.core.IridiumState
+import com.hamidi.pocketsdr.core.QdgFix
+import com.hamidi.pocketsdr.core.QdgState
 import com.hamidi.pocketsdr.ui.MainViewModel
 import com.hamidi.pocketsdr.ui.components.LabeledValue
 import com.hamidi.pocketsdr.ui.components.Panel
@@ -108,6 +112,9 @@ fun IridiumScreen(vm: MainViewModel, onBack: () -> Unit) {
                          fontSize = 11.sp, color = Sdr.Muted)
                 }
             }
+
+            val qdg by vm.iridiumQdg.collectAsStateWithLifecycle()
+            if (ui.running || qdg.qdg != null) QdgPanel(qdg, vm)
 
             if (ui.running) DecodePanel(ui)
             if (ui.voiceChannels.isNotEmpty()) VoiceChannelsPanel(ui, vm)
@@ -583,7 +590,196 @@ private fun ClockPanel(ui: IridiumState) {
         Text("Pente du temps d'échantillonnage (TCXO du MAX2771) contre l'heure Iridium des trames IBC, comme " +
              "le mode ppm du toolkit. Le temps de propagation (2,6 à 10 ms) n'est pas corrigé : il faut " +
              "plusieurs minutes et plusieurs satellites.", fontSize = 11.sp, color = Sdr.Muted)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            LabeledValue("Échantillons USB / horloge PC", ui.usbPpm?.let { "%+.1f ppm".format(it) } ?: "—")
+            LabeledValue("Durée", "%.0f s".format(ui.usbSpanS))
+        }
+        Text("Pente des échantillons reçus contre l'horloge du PC. Le TCXO et le PC sont à quelques ppm : " +
+             "des centaines de ppm en négatif = échantillons perdus avant le compteur (USB / FIFO du FX2). " +
+             "Si cette valeur est proche de 0 alors que l'écart Iridium ne l'est pas, l'erreur vient de la " +
+             "datation des trames.", fontSize = 11.sp, color = Sdr.Muted)
     }
+}
+
+@Composable
+private fun QdgPanel(q: QdgState, vm: MainViewModel) {
+    var showPos by remember { mutableStateOf(false) }
+    SectionLabel("Géolocalisation QDG en temps réel (orbites TLE)", Modifier.padding(start = 4.dp))
+    Panel {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            LabeledValue("Salves ring alert", "${q.bursts}")
+            LabeledValue("Durée", "%.1f min".format(q.spanS / 60))
+            LabeledValue("TLE", if (q.tleSats > 0) "${q.tleSats} sat." else "—")
+            LabeledValue("Âge TLE", if (q.tleAgeH.isFinite()) "%.0f h".format(q.tleAgeH) else "—")
+        }
+        if (q.message.isNotEmpty()) Text(q.message, fontSize = 12.sp, color = Sdr.Muted)
+        if (q.tleMessage.isNotEmpty()) Text(q.tleMessage, fontSize = 11.sp, color = Sdr.Muted)
+        if (q.qdg != null || q.twoStep != null) {
+            QdgRow("QDG", q.qdg, q.hasRef, Sdr.Amber)
+            QdgRow("2 étapes", q.twoStep, q.hasRef, Sdr.Green)
+            q.qdg?.let { f ->
+                f.rejectedKm?.let {
+                    Text(if (f.refined) "Recherche QDG globale rejetée (faux pic à %.0f km de la solution 2 étapes) : QDG affinée autour de la solution 2 étapes (pic de la carte fine, b de la solution 2 étapes)".format(it)
+                         else "QDG rejetée : à %.0f km de la solution 2 étapes (faux pic de la QDG)".format(it),
+                        fontSize = 11.sp, color = Sdr.Amber)
+                }
+            }
+        }
+        if (IridiumPdoa.count > 0) Text("Deux antennes (même LO sur CH1 et CH2) : phase de ${IridiumPdoa.count} salves " +
+            "écrite dans ${IridiumPdoa.file?.name ?: "—"} (orientation : pdoa_app.py)", fontSize = 11.sp, color = Sdr.Muted)
+        if (q.history.count { it.errQdgKm != null || it.err2sKm != null } >= 2) QdgHistory(q)
+        if (q.mapCoarse != null || q.mapFine != null) QdgMaps(q, showPos)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Afficher la position", fontSize = 13.sp, color = Sdr.TextSoft)
+            Switch(checked = showPos, onCheckedChange = { showPos = it })
+        }
+        if (showPos) {
+            q.qdg?.let { LabeledValue("QDG lat / lon", "%+.5f / %+.5f".format(it.lat, it.lon)) }
+            q.twoStep?.let { LabeledValue("2 étapes lat / lon", "%+.5f / %+.5f".format(it.lat, it.lon)) }
+        }
+        if (q.qdg != null) Text("Par calcul : ${q.usedQdg} salves (QDG), ${q.used2s} (2 étapes, > 13 dB) · " +
+            "calcul %.1f s · heure : %s".format(q.solveMs / 1000.0, q.clockSource), fontSize = 11.sp, color = Sdr.Muted)
+        Text("Les satellites Iridium (orbites TLE, SGP4) émettent, le récepteur est l'inconnue. Chaque salve du " +
+             "canal ring alert (1626,27 MHz) est compressée (spectre du préambule de 2,56 ms) ; toutes les 30 s, " +
+             "la QDG (somme sur les satellites, comme Pojani et al.) et la méthode en 2 étapes (fréquence de chaque " +
+             "salve) cherchent la position et le décalage b du TCXO. L'erreur est calculée contre le fix GNSS du " +
+             "récepteur ; la hauteur vient du réglage, sinon du GNSS. Il faut plusieurs satellites et ~10 min.",
+             fontSize = 11.sp, color = Sdr.Muted)
+        TextButton(onClick = { vm.iridiumReloadTle() }) { Text("Mettre à jour les TLE") }
+    }
+}
+
+@Composable
+private fun QdgRow(name: String, f: QdgFix?, hasRef: Boolean, color: androidx.compose.ui.graphics.Color) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color, modifier = Modifier.width(80.dp))
+        LabeledValue("Erreur / GNSS", when {
+            f == null -> "—"
+            f.errKm != null -> if (f.errKm < 10) "%.2f km".format(f.errKm) else "%.0f km".format(f.errKm)
+            hasRef -> "—"
+            else -> "pas de fix GNSS"
+        })
+        LabeledValue("b (TCXO)", f?.let { "%+.0f Hz".format(it.bHz) } ?: "—")
+        LabeledValue("Qualité", f?.quality?.takeIf { it.isFinite() }?.let { "%.2f".format(it) } ?: "—")
+    }
+}
+
+/**
+ * QDG score maps: coarse search (+-1200 km, max over b) and around the solution (+-15 km, fitted b).
+ * o = QDG solution, x = GNSS fix. The coarse map is centred on the search centre (GNSS fix rounded to 5 deg,
+ * or a fixed point): its hot spot and markers give the position to ~20 km, so it is shown only with
+ * [showPos]. The fine map is centred on the solution: its offsets are errors only.
+ */
+@Composable
+private fun QdgMaps(q: QdgState, showPos: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((m, coarse) in listOf(q.mapCoarse to true, q.mapFine to false)) {
+            Column(Modifier.weight(1f)) {
+                if (m == null) {
+                    Text("—", fontSize = 11.sp, color = Sdr.Muted)
+                } else if (coarse && !showPos) {
+                    Text("Recherche large ±%.0f km : masquée (elle situe la position à ~20 km près). ".format(m.halfKm) +
+                         "Activer « Afficher la position » pour la voir.", fontSize = 11.sp, color = Sdr.Muted)
+                } else {
+                    QdgMapCanvas(m, coarse)
+                    val refTxt = if (m.refDnKm != null && m.refDeKm != null) {
+                        val e = kotlin.math.hypot(m.refDnKm - m.fixDnKm, m.refDeKm - m.fixDeKm)
+                        val out = kotlin.math.abs(m.refDnKm) > m.halfKm || kotlin.math.abs(m.refDeKm) > m.halfKm
+                        " · x à " + (if (e < 10) "%.2f km".format(e) else "%.0f km".format(e)) + (if (out) " (hors carte)" else "")
+                    } else " · pas de fix GNSS"
+                    Text(if (coarse) "Recherche large ±%.0f km (barre 500 km)%s".format(m.halfKm, refTxt)
+                         else "Autour de la solution ±%.0f km (barre 5 km)%s".format(m.halfKm, refTxt),
+                         fontSize = 11.sp, color = Sdr.Muted)
+                }
+            }
+        }
+    }
+    Text("Score QDG (bleu faible → rouge fort) ; o : solution QDG, x : fix GNSS. Le pic se resserre avec le " +
+         "nombre de satellites et la durée.", fontSize = 11.sp, color = Sdr.Muted)
+}
+
+/** Turbo-like colour map, t in [0, 1] (polynomial fit, A. Mikhailov 2019). Also used by the desktop map overlay. */
+internal fun turbo(t0: Float): androidx.compose.ui.graphics.Color {
+    val t = t0.coerceIn(0f, 1f).toDouble()
+    val r = 0.13572138 + t * (4.61539260 + t * (-42.66032258 + t * (132.13108234 + t * (-152.94239396 + t * 59.28637943))))
+    val g = 0.09140261 + t * (2.19418839 + t * (4.84296658 + t * (-14.18503333 + t * (4.27729857 + t * 2.82956604))))
+    val b = 0.10667330 + t * (12.64194608 + t * (-60.58204836 + t * (110.36276771 + t * (-89.90310912 + t * 27.34824973))))
+    return androidx.compose.ui.graphics.Color(r.toFloat().coerceIn(0f, 1f), g.toFloat().coerceIn(0f, 1f), b.toFloat().coerceIn(0f, 1f))
+}
+
+@Composable
+private fun QdgMapCanvas(m: com.hamidi.pocketsdr.core.QdgMap, coarse: Boolean) {
+    val n = m.n
+    val (lo, span) = remember(m) {
+        var lo = Float.POSITIVE_INFINITY; var hi = Float.NEGATIVE_INFINITY
+        for (x in m.v) if (x.isFinite()) { if (x < lo) lo = x; if (x > hi) hi = x }
+        Pair(if (lo.isFinite()) lo else 0f, (hi - lo).takeIf { it > 0f && it.isFinite() } ?: 1f)
+    }
+    Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        val cw = size.width / n; val ch = size.height / n
+        for (gi in 0 until n) for (gj in 0 until n) {
+            val v = m.v[gi * n + gj]
+            drawRect(turbo(if (v.isFinite()) (v - lo) / span else 0f),
+                topLeft = Offset(gj * cw, (n - 1 - gi) * ch), size = androidx.compose.ui.geometry.Size(cw + 0.5f, ch + 0.5f))
+        }
+        // grid points span -half..half; cells add half a step on each side
+        val stepKm = 2 * m.halfKm / (n - 1)
+        val ext = 2 * m.halfKm + stepKm
+        fun px(dn: Double, de: Double) = Offset(
+            ((de + m.halfKm + stepKm / 2) / ext * size.width).toFloat(),
+            ((1 - (dn + m.halfKm + stepKm / 2) / ext) * size.height).toFloat())
+        val white = androidx.compose.ui.graphics.Color.White
+        val r = size.width / 30
+        val o = px(m.fixDnKm, m.fixDeKm)
+        drawCircle(white, r, o, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        if (m.refDnKm != null && m.refDeKm != null) {
+            val p = px(m.refDnKm.coerceIn(-m.halfKm, m.halfKm), m.refDeKm.coerceIn(-m.halfKm, m.halfKm))
+            drawLine(white, Offset(p.x - r, p.y - r), Offset(p.x + r, p.y + r), strokeWidth = 3f)
+            drawLine(white, Offset(p.x - r, p.y + r), Offset(p.x + r, p.y - r), strokeWidth = 3f)
+        }
+        // scale bar, bottom left
+        val barKm = if (coarse) 500.0 else 5.0
+        val bw = (barKm / ext * size.width).toFloat()
+        val y = size.height - 8f
+        drawLine(white, Offset(8f, y), Offset(8f + bw, y), strokeWidth = 4f)
+    }
+}
+
+/** Error against GNSS over time, log scale: QDG (amber) and two-step (green). */
+@Composable
+private fun QdgHistory(q: QdgState) {
+    val pts = q.history
+    val all = pts.flatMap { listOfNotNull(it.errQdgKm, it.err2sKm) }.filter { it > 0 }
+    if (all.isEmpty()) return
+    val lo = kotlin.math.floor(kotlin.math.log10(all.min().coerceAtLeast(0.01)))
+    val hi = kotlin.math.ceil(kotlin.math.log10(all.max().coerceAtLeast(0.02))).coerceAtLeast(lo + 1)
+    val t0 = pts.first().minutes; val t1 = pts.last().minutes.coerceAtLeast(t0 + 1e-3)
+    Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+        fun xy(m: Double, e: Double) = Offset(
+            ((m - t0) / (t1 - t0) * size.width).toFloat(),
+            (size.height * (1 - (kotlin.math.log10(e.coerceAtLeast(1e-3)) - lo) / (hi - lo))).toFloat())
+        var d = lo
+        while (d <= hi) {
+            val y = (size.height * (1 - (d - lo) / (hi - lo))).toFloat()
+            drawLine(Sdr.Muted.copy(alpha = 0.3f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            d += 1.0
+        }
+        for ((sel, col) in listOf<Pair<(com.hamidi.pocketsdr.core.QdgPoint) -> Double?, androidx.compose.ui.graphics.Color>>(
+                { p: com.hamidi.pocketsdr.core.QdgPoint -> p.errQdgKm } to Sdr.Amber,
+                { p: com.hamidi.pocketsdr.core.QdgPoint -> p.err2sKm } to Sdr.Green)) {
+            var prev: Offset? = null
+            for (p in pts) {
+                val e = sel(p) ?: run { prev = null; null } ?: continue
+                val o = xy(p.minutes, e)
+                prev?.let { drawLine(col, it, o, strokeWidth = 3f) }
+                drawCircle(col, 4f, o)
+                prev = o
+            }
+        }
+    }
+    Text("Erreur contre le GNSS (km, échelle log, lignes : 10^%.0f à 10^%.0f km) en fonction du temps (%.0f à %.0f min)"
+        .format(lo, hi, t0, t1), fontSize = 11.sp, color = Sdr.Muted)
 }
 
 @Composable

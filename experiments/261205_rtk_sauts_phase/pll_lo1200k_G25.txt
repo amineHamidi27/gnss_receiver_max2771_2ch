@@ -1,0 +1,1 @@
+FI -180000 Hz ; G25: Doppler +2632.2 Hz (signe +1), code 21786 éch ; |P| moyen 5477, erreur PLL 8.6° rms

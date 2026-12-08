@@ -1,0 +1,65 @@
+* Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim3_pll_loop.asc
+Verr err 0 AC 1
+Bcpo 0 cpo I={Icp}*V(err)
+C7o cpo 0 15p
+Rcpo cpo 0 1T
+R1o cpo N001 15k
+C6o N001 0 {C6x}
+Bvo 0 phi I={Kvco}/{N}*V(cpo)
+Cinto phi 0 1
+Rlko phi 0 1T
+Vref ref 0 AC 1
+Berr errc 0 V=V(ref)-V(phic)
+Bcpc 0 cpc I={Icp}*V(errc)
+C7c cpc 0 15p
+Rcpc cpc 0 1T
+R1c cpc N002 15k
+C6c N002 0 {C6x}
+Bvc 0 phic I={Kvco}/{N}*V(cpc)
+Cintc phic 0 1
+Rlkc phic 0 1T
+Blap phil 0 V=V(err) Laplace={Icp}*{Kvco}/{N}*(1+s*15k*{C6x})/((s+1e-3)*(s+1e-3)*({C6x}+15p)*(1+s*15k*{C6x}*15p/({C6x}+15p)))
+Rlap phil 0 1Meg
+Iz zlf 0 AC 1
+C7z zlf 0 15p
+R1z zlf N003 15k
+C6z N003 0 {C6x}
+Rzd zlf 0 1T
+* Sim 3 : PLL entiere du MAX2771 - gain de boucle ouverte G(s), boucle fermee, impedance du filtre (C7 || (R1 + C6), CH1 ; CH2 : C11, R3, C10 identiques)
+* Unites : phases en CYCLES (1 V = 1 cycle). Pompe de charge : Icp*(phi_ref - phi_div) [A]. VCO + diviseur : phi_div = Kvco/N * Vtune / s (condensateur 1 F = integrateur).
+* G(s) = Icp*Kvco/N * Z(s)/s,  Z(s) = (1+s R1 C6)/(s (C6+C7) (1+s R1 C6 C7/(C6+C7))). Fz = 1/(2 pi R1 C6) = 14.1 kHz ; Fp = 1/(2 pi R1 Cs) = 721 kHz.
+* cas 1: L1 ICP=0 (0.5 mA) ; 2: L1 ICP=1 (1 mA) ; 3: L2 ICP=0 ; 4: L2 ICP=1 ; 5: reference datasheet (L1, fcomp=1.023 MHz, N=1540, ICP=0) ; 6,7: L1/L2 ICP=0 avec C6=4.7 nF (proposition)
+* erreur de phase (1 cycle AC)
+* pompe de charge (Icp)
+* commande : Vtune = V(cpo) (noeud du filtre)
+* VCO (Kvco/N), integrateur
+* phi_div (cycles)
+* phase de reference (1 cycle AC)
+* detecteur : ref - phi_div
+* pompe de charge (Icp)
+* commande : Vtune = V(cpc) (noeud du filtre)
+* VCO (Kvco/N), integrateur
+* phi_div (cycles)
+* Verification analytique (bloc comportemental Laplace) : V(phil) = G(s) * V(err). Les petits termes (s+1e-3) evitent la division par 0 au point de repos.
+* Impedance du filtre de boucle vue de CPOUT : source de courant 1 A AC -> V(zlf) = Z(f) en ohms
+.param case=1
+.param Icp=table(case,1,0.5m,2,1m,3,0.5m,4,1m,5,0.5m,6,0.5m,7,0.5m)
+.param Kvco=table(case,1,70Meg,2,70Meg,3,76Meg,4,76Meg,5,70Meg,6,70Meg,7,76Meg)
+.param N=table(case,1,26257,2,26257,3,20460,4,20460,5,1540,6,26257,7,20460)
+.param C6x=table(case,1,750p,2,750p,3,750p,4,750p,5,750p,6,4.7n,7,4.7n)
+.step param case 1 7 1
+.ac dec 200 10 10Meg
+.meas AC fc WHEN mag(V(phi))=1
+.meas AC pm FIND 180+ph(V(phi)) WHEN mag(V(phi))=1
+.meas AC fc_lap WHEN mag(V(phil))=1
+.meas AC pm_lap FIND 180+ph(V(phil)) WHEN mag(V(phil))=1
+.meas AC hpk MAX mag(V(phic))
+.meas AC f3db WHEN mag(V(phic))=0.707107 FALL=1
+.meas AC hfcomp FIND mag(V(phic)) AT 60k
+.meas AC g1k FIND mag(V(phi)) AT 1k
+.meas AC z1k FIND mag(V(zlf)) AT 1k
+.meas AC z14k FIND mag(V(zlf)) AT 14.1k
+.meas AC z100k FIND mag(V(zlf)) AT 100k
+.meas AC z1M FIND mag(V(zlf)) AT 1Meg
+.backanno
+.end

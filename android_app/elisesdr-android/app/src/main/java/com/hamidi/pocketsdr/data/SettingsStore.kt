@@ -31,6 +31,12 @@ data class AppSettings(
     // Carrier smoothing of the code for the point position (Hatch filter, s; 0 = off). On the capture of
     // 2026-10-12 it cut the 2D spread from 11.3 to 8.1 m (gnss-sdr) and from 25.9 to 5.9 m (own solver).
     val codeSmoothSec: Double = 100.0,
+    // Static Kalman filter after the point position (position, velocity, clock drift, per-system bias;
+    // pseudorange + phase-rate/Doppler). Off by default: tuned for a STATIONARY receiver only.
+    val pvtEkf: Boolean = false,
+    // Hatch slope check (code minus carrier drift > 0.40 m/s over 40 s restarts smoothing). Off by default:
+    // tuned on two clean captures only, may false-alarm on weak signals (reviewer 2026-10-21).
+    val pvtSlipCheck: Boolean = false,
     /**
      * Tracking loop bandwidths (Hz). Pocket SDR defaults are PLL 5, FLL 5/2, DLL 0.25.
      * 20/20/10/0.5 by default: the 24 MHz TCXO of the sdr_board_max2771 drifts by ±15-20 Hz
@@ -72,6 +78,29 @@ data class AppSettings(
     /** 1 = L1 only, 2 = multi-frequency. */
     val rtkFreqs: Int = 1,
     val rtkRatio: Double = 3.0,
+    /**
+     * Experimental per-satellite GPS L2 phase correction (cycles), e.g. "G05=-0.35,G14=0.27";
+     * "" = off. Only satellites in the table use L2 (the others L1 only). See rtk_engine.c.
+     */
+    val rtkL2Corr: String = "",
+    /**
+     * Position of the L2 antenna (J4) relative to the L1 antenna (J1), East / North / Up in cm.
+     * All zero = off. Non-zero replaces the L2 table (see RtkEngine.start and rtk_engine.c).
+     */
+    val rtkL2AntE: Double = 0.0,
+    val rtkL2AntN: Double = 0.0,
+    val rtkL2AntU: Double = 0.0,
+    /**
+     * TDCP cycle-slip detector on the rover phases (slip_tdcp.c): the receiver does not flag its
+     * slips (L2 half cycles, slips of weak satellites), which made the false fixes of 2026-10-22.
+     */
+    val rtkTdcp: Boolean = true,
+    /** No FIX output during the first seconds of RTK (float not converged); 0 = off. */
+    val rtkFixGuardSec: Double = 60.0,
+    /** Experimental: code weighted by C/N0 (fewer false fixes in L1, 2026-10-27 replay); off by default. */
+    val rtkCn0Weight: Boolean = false,
+    /** No FIX with fewer double-difference ambiguities (2026-10-27: 0.45 m false fix with 6 sats); 0 = off. */
+    val rtkMinAmb: Int = 8,
     val rtkSystems: Set<String> = setOf("GPS", "GAL"),
     /** Base position from the RTCM 1005/1006 messages, otherwise the manual values below. */
     val rtkBaseFromRtcm: Boolean = true,
@@ -110,6 +139,8 @@ class SettingsStore(context: Context) {
             elMaskDeg = prefs.getFloat("elMask", d.elMaskDeg.toFloat()).toDouble(),
             pvtIntervalSec = prefs.getFloat("pvtInt", d.pvtIntervalSec.toFloat()).toDouble(),
             codeSmoothSec = prefs.getFloat("codeSmooth", d.codeSmoothSec.toFloat()).toDouble(),
+            pvtEkf = prefs.getBoolean("pvtEkf", d.pvtEkf),
+            pvtSlipCheck = prefs.getBoolean("pvtSlipCheck", d.pvtSlipCheck),
             pllBwHz = prefs.getFloat("pllBw", d.pllBwHz.toFloat()).toDouble(),
             fllWideHz = prefs.getFloat("fllW", d.fllWideHz.toFloat()).toDouble(),
             fllNarrowHz = prefs.getFloat("fllN", d.fllNarrowHz.toFloat()).toDouble(),
@@ -135,6 +166,14 @@ class SettingsStore(context: Context) {
             rtkArMode = prefs.getInt("rtkArMode", d.rtkArMode),
             rtkFreqs = prefs.getInt("rtkFreqs", d.rtkFreqs),
             rtkRatio = prefs.getFloat("rtkRatio", d.rtkRatio.toFloat()).toDouble(),
+            rtkL2Corr = prefs.getString("rtkL2Corr", d.rtkL2Corr) ?: d.rtkL2Corr,
+            rtkL2AntE = java.lang.Double.longBitsToDouble(prefs.getLong("rtkL2AntE", d.rtkL2AntE.toRawBits())),
+            rtkL2AntN = java.lang.Double.longBitsToDouble(prefs.getLong("rtkL2AntN", d.rtkL2AntN.toRawBits())),
+            rtkL2AntU = java.lang.Double.longBitsToDouble(prefs.getLong("rtkL2AntU", d.rtkL2AntU.toRawBits())),
+            rtkTdcp = prefs.getBoolean("rtkTdcp", d.rtkTdcp),
+            rtkFixGuardSec = prefs.getFloat("rtkFixGuardSec", d.rtkFixGuardSec.toFloat()).toDouble(),
+            rtkCn0Weight = prefs.getBoolean("rtkCn0Weight", d.rtkCn0Weight),
+            rtkMinAmb = prefs.getInt("rtkMinAmb", d.rtkMinAmb),
             rtkSystems = prefs.getStringSet("rtkSystems", d.rtkSystems)?.toSet() ?: d.rtkSystems,
             rtkBaseFromRtcm = prefs.getBoolean("rtkBaseFromRtcm", d.rtkBaseFromRtcm),
             rtkBaseLat = java.lang.Double.longBitsToDouble(prefs.getLong("rtkBaseLat", d.rtkBaseLat.toRawBits())),
@@ -158,6 +197,8 @@ class SettingsStore(context: Context) {
             .putFloat("elMask", s.elMaskDeg.toFloat())
             .putFloat("pvtInt", s.pvtIntervalSec.toFloat())
             .putFloat("codeSmooth", s.codeSmoothSec.toFloat())
+            .putBoolean("pvtEkf", s.pvtEkf)
+            .putBoolean("pvtSlipCheck", s.pvtSlipCheck)
             .putFloat("pllBw", s.pllBwHz.toFloat())
             .putFloat("fllW", s.fllWideHz.toFloat())
             .putFloat("fllN", s.fllNarrowHz.toFloat())
@@ -181,6 +222,14 @@ class SettingsStore(context: Context) {
             .putInt("rtkArMode", s.rtkArMode)
             .putInt("rtkFreqs", s.rtkFreqs)
             .putFloat("rtkRatio", s.rtkRatio.toFloat())
+            .putString("rtkL2Corr", s.rtkL2Corr)
+            .putLong("rtkL2AntE", s.rtkL2AntE.toRawBits())
+            .putLong("rtkL2AntN", s.rtkL2AntN.toRawBits())
+            .putLong("rtkL2AntU", s.rtkL2AntU.toRawBits())
+            .putBoolean("rtkTdcp", s.rtkTdcp)
+            .putFloat("rtkFixGuardSec", s.rtkFixGuardSec.toFloat())
+            .putBoolean("rtkCn0Weight", s.rtkCn0Weight)
+            .putInt("rtkMinAmb", s.rtkMinAmb)
             .putStringSet("rtkSystems", s.rtkSystems)
             .putBoolean("rtkBaseFromRtcm", s.rtkBaseFromRtcm)
             .putLong("rtkBaseLat", s.rtkBaseLat.toRawBits())

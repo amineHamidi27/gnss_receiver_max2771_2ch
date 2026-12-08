@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,6 +94,14 @@ fun TrackingScreen(vm: MainViewModel) {
                 HorizontalDivider(color = Sdr.Line)
             }
         }
+        Text(
+            "PLL: carrier lock indicator cos 2φ (1 = locked, green ≥ 0.8). Sync: B = bit/symbol sync, " +
+                "F = nav frame sync. Nav: decoded ok/err. Eph: ✓ = valid broadcast ephemeris. " +
+                "Iono: 2-minute average of (P2−P1)/(γ−1), indicative only (code noise and " +
+                "inter-channel biases of a few metres).",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            fontSize = 11.sp, color = Sdr.Muted,
+        )
     }
 }
 
@@ -103,6 +112,50 @@ private fun Header(text: String, width: Int, align: TextAlign = TextAlign.Start)
 
 @Composable
 private fun ChannelRow(ch: ChannelStatus) {
+    Column(Modifier.fillMaxWidth()) {
+        ChannelMainRow(ch)
+        ChannelDetailRow(ch)
+    }
+}
+
+/** Second line: PLL, Sync, TOW, Nav ok/err, Eph, Iono. Scrolls horizontally on narrow screens. */
+@Composable
+private fun ChannelDetailRow(ch: ChannelStatus) {
+    val pliColor = when {
+        ch.pli.isNaN() -> Sdr.Faint
+        ch.pli >= 0.8 -> Sdr.Green
+        ch.pli >= 0.5 -> Sdr.Amber
+        else -> Sdr.Red
+    }
+    val sync = (if (ch.bitSync) "B" else "-") + " " + (if (ch.frameSync) "F" else "-") +
+        (if (ch.reversed) " R" else "")
+    val tow = if (ch.towS.isNaN()) "—" else "%.0f".format(ch.towS)
+    val iono = if (ch.ionoM.isNaN()) "—" else "%.1f".format(ch.ionoM)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Detail("PLL", if (ch.pli.isNaN()) "—" else "%.2f".format(ch.pli), pliColor)
+        Detail("Sync", sync, if (ch.frameSync) Sdr.Green else if (ch.bitSync) Sdr.Amber else Sdr.Faint)
+        Detail("TOW", tow, Sdr.TextSoft)
+        Detail("Nav", "${ch.navOk}/${ch.navErr}", if (ch.navErr > 0 && ch.navErr * 4 > ch.navOk) Sdr.Amber else Sdr.TextSoft)
+        Detail("Eph", if (ch.eph) "✓" else "…", if (ch.eph) Sdr.Green else Sdr.Faint)
+        Detail("Iono L1/L2 ~120 s", iono, Sdr.TextSoft)
+    }
+}
+
+@Composable
+private fun Detail(label: String, value: String, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 10.sp, color = Sdr.Muted, softWrap = false)
+        Text(value, style = Sdr.mono13.copy(color = color), softWrap = false)
+    }
+}
+
+@Composable
+private fun ChannelMainRow(ch: ChannelStatus) {
     val barColor = when {
         ch.cn0 >= 40 -> Sdr.Green
         ch.cn0 >= 35 -> Sdr.Amber

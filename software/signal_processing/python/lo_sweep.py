@@ -97,18 +97,34 @@ def main():
         freqs.append(flo); pw.append(db); pp.append(p)
         print(f"F_LO={flo:8.2f} MHz  LNA={'bas ' if lna else 'haut'}  P(|x|=3)={100*p:5.1f} %  puissance={db:+6.2f} dB")
 
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(freqs, pw, "o-", ms=3)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 7), sharex=True)
+    
+    # 1. Taux direct d'échantillons +/-3 (physique, sans nan)
+    pp_pct = [100.0 * val for val in pp]
+    ax1.plot(freqs, pp_pct, "o-", color="tab:blue", ms=3, lw=1.2, label="P(|x|=3) mesuré")
+    ax1.axhline(16.7, color="gray", ls=":", label="Niveau optimal (~17%)")
     for name, f in GPS_BANDS.items():
         if a.start <= f <= a.stop:
-            ax.axvline(f, color="gray", ls="--", lw=0.8)
-            ax.text(f, ax.get_ylim()[1], name, rotation=90, va="top", ha="right", fontsize=8)
-    ax.set_xlabel("F_LO (MHz)")
-    ax.set_ylabel("puissance relative (dB)")
-    ax.set_title(f"Balayage CH{a.ch}, gain PGA fixe = {a.gain}, filtre {a.bw:g} MHz")
-    ax.grid(alpha=0.3)
+            ax1.axvline(f, color="tab:red", ls="--", lw=0.8, alpha=0.7)
+            ax1.text(f, max(pp_pct)*0.95, f" {name}", rotation=90, va="top", ha="right", fontsize=8, color="tab:red")
+    ax1.set_ylabel("P(|x|=3) (%)")
+    ax1.set_title(f"Balayage CH{a.ch} — Réponse de l'antenne active & front-end (Gain PGA = {a.gain}, BW = {a.bw:g} MHz)")
+    ax1.grid(alpha=0.3)
+    ax1.legend(loc="upper left")
+    
+    # 2. Puissance relative en dB
+    ax2.plot(freqs, pw, "s-", color="tab:orange", ms=3, lw=1.2, label="Puissance gaussienne (dB)")
+    for name, f in GPS_BANDS.items():
+        if a.start <= f <= a.stop:
+            ax2.axvline(f, color="tab:red", ls="--", lw=0.8, alpha=0.7)
+    ax2.set_xlabel("F_LO (MHz)")
+    ax2.set_ylabel("Puissance (dB)")
+    ax2.set_title("Puissance relative estimée (zone linéaire)")
+    ax2.grid(alpha=0.3)
+    ax2.legend(loc="upper left")
+    
     fig.tight_layout()
-    fig.savefig(a.png, dpi=110)
+    fig.savefig(a.png, dpi=120)
     print(f"figure : {a.png}")
 
 

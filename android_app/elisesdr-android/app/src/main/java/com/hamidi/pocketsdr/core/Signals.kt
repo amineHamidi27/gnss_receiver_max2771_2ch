@@ -17,6 +17,7 @@ object Signals {
     val all: List<GnssSignal> = listOf(
         GnssSignal("L1CA", "GPS", "L1", 1..32),
         GnssSignal("L1CP", "GPS", "L1", 1..32),
+        GnssSignal("L1CD", "GPS", "L1", 1..32),   // L1C data (25 % of the L1C power, pilot L1CP is easier)
         GnssSignal("L2CM", "GPS", "L2", 1..32),
         GnssSignal("L2CL", "GPS", "L2", 1..32),   // pilote L2 (sans donnees, meilleur en signal faible)
         GnssSignal("L5I", "GPS", "L5", 1..32),
@@ -24,11 +25,18 @@ object Signals {
         GnssSignal("E1B", "Galileo", "E1", 1..36),
         GnssSignal("E1C", "Galileo", "E1", 1..36),
         GnssSignal("E5AI", "Galileo", "E5a", 1..36),
+        GnssSignal("E5AQ", "Galileo", "E5a", 1..36),   // E5a pilot
         GnssSignal("E5BI", "Galileo", "E5b", 1..36),
+        GnssSignal("E5BQ", "Galileo", "E5b", 1..36),   // E5b pilot
         GnssSignal("E6B", "Galileo", "E6", 1..36),
+        GnssSignal("E6C", "Galileo", "E6", 1..36),     // E6 pilot
         GnssSignal("B1I", "BeiDou", "B1", 1..63),
         GnssSignal("B1CD", "BeiDou", "B1C", 19..63),
+        GnssSignal("B1CP", "BeiDou", "B1C", 19..63),   // B1C pilot (75 % of the B1C power)
+        GnssSignal("B2I", "BeiDou", "B2", 1..63),      // BeiDou-2 (C01-C18); the ENSMM base sends it (C7I)
+        GnssSignal("B2BI", "BeiDou", "B2b", 19..63),   // BeiDou-3, same carrier as B2I/E5b
         GnssSignal("B2AD", "BeiDou", "B2a", 19..63),
+        GnssSignal("B2AP", "BeiDou", "B2a", 19..63),   // B2a pilot
         GnssSignal("B3I", "BeiDou", "B3", 1..63),
         GnssSignal("G1CA", "GLONASS", "G1", -7..6),  // frequency channel numbers
         GnssSignal("G2CA", "GLONASS", "G2", -7..6),
@@ -40,7 +48,8 @@ object Signals {
 
     /** Primary code period (s) of each signal, as sdr_code_cyc() in Pocket SDR. */
     val codeCycSec: Map<String, Double> = mapOf(
-        "L1CP" to 10e-3, "B1CD" to 10e-3, "E1B" to 4e-3, "E1C" to 4e-3, "L6D" to 4e-3,
+        "L1CP" to 10e-3, "L1CD" to 10e-3, "B1CD" to 10e-3, "B1CP" to 10e-3,
+        "E1B" to 4e-3, "E1C" to 4e-3, "L6D" to 4e-3,
         "L2CM" to 20e-3, "L2CL" to 1.5,
     ).withDefault { 1e-3 }
 
@@ -62,11 +71,31 @@ object Signals {
 
     /** Carrier frequency (Hz) of each signal, to match signals with RF channels. */
     val freqHz: Map<String, Double> = mapOf(
-        "L1CA" to 1575.42e6, "L1CP" to 1575.42e6, "E1B" to 1575.42e6, "E1C" to 1575.42e6, "B1CD" to 1575.42e6,
-        "L2CM" to 1227.60e6, "L2CL" to 1227.60e6, "L5I" to 1176.45e6, "L5Q" to 1176.45e6, "E5AI" to 1176.45e6, "B2AD" to 1176.45e6,
-        "I5S" to 1176.45e6, "E5BI" to 1207.14e6, "E6B" to 1278.75e6, "L6D" to 1278.75e6, "B1I" to 1561.098e6,
+        "L1CA" to 1575.42e6, "L1CP" to 1575.42e6, "L1CD" to 1575.42e6, "E1B" to 1575.42e6, "E1C" to 1575.42e6,
+        "B1CD" to 1575.42e6, "B1CP" to 1575.42e6,
+        "L2CM" to 1227.60e6, "L2CL" to 1227.60e6, "L5I" to 1176.45e6, "L5Q" to 1176.45e6, "E5AI" to 1176.45e6,
+        "E5AQ" to 1176.45e6, "B2AD" to 1176.45e6, "B2AP" to 1176.45e6, "I5S" to 1176.45e6,
+        "E5BI" to 1207.14e6, "E5BQ" to 1207.14e6, "B2I" to 1207.14e6, "B2BI" to 1207.14e6,
+        "E6B" to 1278.75e6, "E6C" to 1278.75e6, "L6D" to 1278.75e6, "B1I" to 1561.098e6,
         "B3I" to 1268.52e6, "G1CA" to 1602.0e6, "G2CA" to 1246.0e6,
     )
+
+    /**
+     * IF filter code (FBW) of each [CHn] section of a conf file, -1 when absent. Used by the core to
+     * correct the group delay of each filter in the pseudoranges (sdr_pvt.c if_filter_delay).
+     */
+    fun confFbw(text: String): List<Int> {
+        val out = ArrayList<Int>()
+        var cur = -2
+        for (line in text.lineSequence()) {
+            val l = line.substringBefore('#').trim()
+            if (l.startsWith("[CH")) { if (cur != -2) out += cur; cur = -1; continue }
+            val kv = l.split('=')
+            if (cur != -2 && kv.size == 2 && kv[0].trim() == "FBW") cur = kv[1].trim().toIntOrNull() ?: -1
+        }
+        if (cur != -2) out += cur
+        return out
+    }
 
     /** LO frequency (Hz) of each [CHn] section of a MAX2771 conf file (24 MHz TCXO). */
     fun confLo(text: String): List<Double> {

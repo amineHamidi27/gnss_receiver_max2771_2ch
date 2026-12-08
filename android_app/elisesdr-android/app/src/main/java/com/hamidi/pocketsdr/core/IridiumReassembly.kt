@@ -339,29 +339,75 @@ class IridiumSatMap {
  */
 class IridiumPpm {
     private val pts = ArrayList<Pair<Double, Double>>()     // (receiver s, Iridium s)
+    private val offsets = ArrayDeque<Double>()               // last system clock - Iridium time values
     var wallOffsetS = Double.NaN; private set                // system clock - Iridium time (s)
+    var restarts = 0; private set
 
-    fun add(e: IridiumFrameEvent) {
+    @Synchronized fun add(e: IridiumFrameEvent) {
         val b = e.frame.ibc ?: return
         val lbfc = b.iriTime ?: return
         val slot = b.slot ?: return
         if (e.frame.bchErrors != 0) return                    // "perfect" frames only
         val iri = (IridiumFrameParser.lbfcToUtcMs(lbfc) / 1000.0) +
             (slot * 3 * (8280 + 100) + 1000 + 20320 + 1240 + 4 * (8280 + 220) + 20 + 64500 / 25) * 1e-6
+        // receiver restarted (new conf, replug): its sample count, so its time, starts again from 0.
+        // Mixing both origins gave slopes of -1218 ppm on 2026-12-06: start a new fit.
+        if (pts.isNotEmpty() && e.t < pts.last().first - 1.0) { pts.clear(); offsets.clear(); restarts++ }
         pts.add(e.t to iri)
         if (pts.size > 20000) pts.removeAt(0)
         wallOffsetS = e.wallMs / 1000.0 - iri
+        offsets.addLast(wallOffsetS)
+        if (offsets.size > 101) offsets.removeFirst()
     }
 
-    val count get() = pts.size
-    val spanS get() = if (pts.size < 2) 0.0 else pts.last().second - pts.first().second
+    /** Median of the last ~100 (system clock - Iridium time) values, NaN before 5 points. */
+    val wallOffsetMedianS: Double
+        @Synchronized get() = if (offsets.size < 5) Double.NaN else offsets.sorted()[offsets.size / 2]
+
+    val count: Int @Synchronized get() = pts.size
+    val spanS: Double @Synchronized get() = if (pts.size < 2) 0.0 else pts.last().second - pts.first().second
 
     /** Least-squares slope of (receiver - Iridium) time against Iridium time, in ppm. */
-    fun ppm(): Double? {
+    @Synchronized fun ppm(): Double? {
         if (pts.size < 10 || spanS < 60) return null
         val x0 = pts[0].second; val y0 = pts[0].first - pts[0].second
         var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
         for ((u, i) in pts) { val x = i - x0; val y = (u - i) - y0; sx += x; sy += y; sxx += x * x; sxy += x * y }
+        val n = pts.size.toDouble()
+        val den = n * sxx - sx * sx
+        return if (den <= 0) null else (n * sxy - sx * sy) / den * 1e6
+    }
+}
+
+// ---- received samples against the PC clock --------------------------------------------------
+
+/**
+ * Slope of the sample count (samples written by the USB reader / fs) against the monotonic PC
+ * clock, in ppm. The TCXO and the PC clock are both within a few ppm, so a slope of hundreds of
+ * ppm means samples lost before the counter (USB / FX2 FIFO overflow), which nothing else counts.
+ * Points every >= 1 s; reset when the count goes back (receiver restarted).
+ */
+class SampleRateMeter(private val maxPts: Int = 3600) {
+    private val pts = ArrayList<Pair<Double, Double>>()     // (PC s, samples / fs s)
+    private var lastSamples = -1.0
+
+    @Synchronized fun add(pcS: Double, samples: Double, fs: Double) {
+        if (fs <= 0 || samples <= 0) return
+        if (samples < lastSamples) pts.clear()
+        lastSamples = samples
+        if (pts.isNotEmpty() && pcS - pts.last().first < 1.0) return
+        pts.add(pcS to samples / fs)
+        if (pts.size > maxPts) pts.removeAt(0)
+    }
+
+    val spanS: Double @Synchronized get() = if (pts.size < 2) 0.0 else pts.last().first - pts.first().first
+
+    /** Least-squares slope of (sample time - PC time) against PC time, in ppm; null before 30 s. */
+    @Synchronized fun ppm(): Double? {
+        if (pts.size < 10 || spanS < 30) return null
+        val x0 = pts[0].first; val y0 = pts[0].second - pts[0].first
+        var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
+        for ((pc, smp) in pts) { val x = pc - x0; val y = (smp - pc) - y0; sx += x; sy += y; sxx += x * x; sxy += x * y }
         val n = pts.size.toDouble()
         val den = n * sxx - sx * sx
         return if (den <= 0) null else (n * sxy - sx * sy) / den * 1e6

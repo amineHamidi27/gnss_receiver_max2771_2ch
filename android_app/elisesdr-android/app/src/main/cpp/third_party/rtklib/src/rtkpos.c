@@ -49,6 +49,14 @@
 *-----------------------------------------------------------------------------*/
 #include <stdarg.h>
 #include "rtklib.h"
+#ifdef ELISESDR_RTK_EXT
+#include "rtkext.h"
+static double ext_snr[MAXSAT][NFREQ]; /* rover C/N0 (dB-Hz) of the current epoch, for N2 */
+/* W1: per-satellite SD Melbourne-Wubbena arc statistics (WL cycles) and current-epoch value */
+static struct { double mean[MAXSAT],m2[MAXSAT]; int n[MAXSAT]; gtime_t tl[MAXSAT]; } ext_mw;
+static double ext_mwep[MAXSAT]; static int ext_mwok[MAXSAT];
+long g_wl_stat[3];
+#endif
 
 /* constants/macros ----------------------------------------------------------*/
 
@@ -396,7 +404,16 @@ static double varerr(int sat, int sys, double el, double bl, double dt, int f,
     a=fact*opt->err[1];
     b=fact*opt->err[2];
     
-    return 2.0*(opt->ionoopt==IONOOPT_IFLC?3.0:1.0)*(a*a+b*b/sinel/sinel+c*c)+d*d;
+    double ex=0.0;
+#ifdef ELISESDR_RTK_EXT
+    { /* N2: C/N0-dependent variance (rover only; the base is a geodetic receiver) */
+        int fi=f%nf; double kk=g_rtkext.n2_k[(f<nf?0:2)+(fi<2?fi:1)],sn=ext_snr[sat-1][fi<NFREQ?fi:0];
+        double s0=g_rtkext.n2_snr0>0.0?g_rtkext.n2_snr0:45.0; /* unset reference -> 45 dB-Hz */
+        if (sn<=0.0) sn=s0-15.0; /* missing C/N0: weight as a weak signal, never as a strong one */
+        if (kk>0.0) ex=kk*pow(10.0,-(sn-s0)/10.0);
+    }
+#endif
+    return 2.0*(opt->ionoopt==IONOOPT_IFLC?3.0:1.0)*(a*a+b*b/sinel/sinel+c*c)+d*d+ex;
 }
 /* baseline length -----------------------------------------------------------*/
 static double baseline(const double *ru, const double *rb, double *dr)
@@ -1433,6 +1450,277 @@ static int resamb_LAMBDA(rtk_t *rtk, double *bias, double *xa)
     
     return nb; /* number of ambiguities */
 }
+#ifdef ELISESDR_RTK_EXT
+/* EliseSDR extension: AR with position-domain checks (M1) and partial AR (M2) -*/
+rtkext_t g_rtkext;
+static struct { gtime_t t0,tlast,tc; double xc[3]; int cnt; int n1ex[MAXSAT],n1last; } ext_st;
+
+/* W1: accumulate the epoch SD MW into the per-satellite arc (reset on slip / LLI / gap) --------*/
+static void wl_accum(rtk_t *rtk)
+{
+    int k,f;
+    for (k=0;k<MAXSAT;k++) {
+        int slip=0;
+        if (!ext_mwok[k]) continue;
+        for (f=0;f<2;f++) if (rtk->ssat[k].slip[f]&1) slip=1;
+        if ((ext_mwok[k]&2)||slip||ext_mw.n[k]==0||
+            fabs(timediff(rtk->sol.time,ext_mw.tl[k]))>10.0) {
+            ext_mw.n[k]=0; ext_mw.mean[k]=0.0; ext_mw.m2[k]=0.0;
+        }
+        else if (fabs(ext_mwep[k]-ext_mw.mean[k])>6.0) { /* gross MW jump: new arc */
+            ext_mw.n[k]=0; ext_mw.mean[k]=0.0; ext_mw.m2[k]=0.0;
+        }
+        { /* Welford */
+            double d=ext_mwep[k]-ext_mw.mean[k];
+            ext_mw.n[k]++; ext_mw.mean[k]+=d/ext_mw.n[k];
+            ext_mw.m2[k]+=d*(ext_mwep[k]-ext_mw.mean[k]);
+        }
+        ext_mw.tl[k]=rtk->sol.time;
+        ext_mwok[k]=0;
+    }
+}
+/* W1: scalar pseudo-observation update on (x,P): z=w-h(x), h=H x, H has 4 non-zeros ---------*/
+static void wl_constrain(double *x, double *P, int nx, const int *idx, const double *hv, double w, double r)
+{
+    double *Ph=zeros(nx,1),hx=0.0,s=r;
+    int i,j,a;
+    for (a=0;a<4;a++) hx+=hv[a]*x[idx[a]];
+    for (i=0;i<nx;i++) for (a=0;a<4;a++) Ph[i]+=P[i+idx[a]*nx]*hv[a];
+    for (a=0;a<4;a++) s+=hv[a]*Ph[idx[a]];
+    if (s>0.0) {
+        for (i=0;i<nx;i++) x[i]+=Ph[i]/s*(w-hx);
+        for (j=0;j<nx;j++) for (i=0;i<nx;i++) P[i+j*nx]-=Ph[i]*Ph[j]/s;
+    }
+    free(Ph);
+}
+
+static int resamb_ext(rtk_t *rtk, double *bias, double *xa)
+{
+    const rtkext_t *ex=&g_rtkext;
+    prcopt_t *opt=&rtk->opt;
+    int i,j,k,nb,nb0,info,nx=rtk->nx,na=rtk->na,*ix,d,ok=0,pmin=ex->parmin>2?ex->parmin:2;
+    double *DP,*y,*b,*db,*Qb,*Qab,*QQ,*cr,s[2],dx[3],P3[9],q,dtc,tt,thr;
+    int n1pass=0,nbf=0,*ix0=NULL,nb00=0,anyex=0,fix0[MAXSAT][NFREQ];
+    double *ext_xs=NULL,*ext_Ps=NULL;
+    double ratio0=0.0;
+    
+    rtk->sol.ratio=0.0;
+    
+    if (ex->wl_mode&&opt->nf>=2) wl_accum(rtk);
+    if (rtk->opt.mode<=PMODE_DGPS||rtk->opt.modear==ARMODE_OFF||
+        rtk->opt.thresar[0]<1.0) {
+        return 0;
+    }
+    /* filter start time (reset after a data gap) */
+    if (ext_st.t0.time==0||fabs(timediff(rtk->sol.time,ext_st.tlast))>opt->maxtdiff) {
+        ext_st.t0=rtk->sol.time; ext_st.cnt=0;
+        memset(ext_st.n1ex,0,sizeof(ext_st.n1ex));
+    }
+    ext_st.tlast=rtk->sol.time;
+    
+    ix=imat(nx,2);
+    if ((nb0=ddidx(rtk,ix))<=0) {
+        errmsg(rtk,"no valid double-difference\n");
+        free(ix); ext_st.cnt=0;
+        return 0;
+    }
+    /* start-up guards */
+    if ((ex->tstart>0.0&&timediff(rtk->sol.time,ext_st.t0)<ex->tstart)||
+        (ex->minnb>0&&nb0<ex->minnb)) {
+        for (i=0;i<MAXSAT;i++) for (j=0;j<NFREQ;j++) rtk->ssat[i].fix[j]=1;
+        free(ix); ext_st.cnt=0;
+        return 0;
+    }
+    if (ex->n1_mindrop>0) { /* N1: apply the satellites still excluded from earlier epochs */
+        for (nb=i=0;i<nb0;i++) {
+            k=(ix[i*2+1]-na)%MAXSAT;
+            if (ext_st.n1ex[k]>0) {
+                rtk->ssat[k].fix[(ix[i*2+1]-na)/MAXSAT]=1; anyex=1; continue;
+            }
+            ix[nb*2]=ix[i*2]; ix[nb*2+1]=ix[i*2+1]; nb++;
+        }
+        for (k=0;k<MAXSAT;k++) if (ext_st.n1ex[k]>0) ext_st.n1ex[k]--;
+        nb0=nb;
+        if (nb0<2) {
+            for (k=0;k<MAXSAT;k++) ext_st.n1ex[k]=0;
+            free(ix); ext_st.cnt=0;
+            return 0;
+        }
+        ix0=imat(nx,2);
+        for (i=0;i<nb0*2;i++) ix0[i]=ix[i];
+        nb00=nb0;
+        for (i=0;i<MAXSAT;i++) for (j=0;j<NFREQ;j++) fix0[i][j]=rtk->ssat[i].fix[j];
+    }
+    if (ex->wl_mode&&opt->nf>=2) { /* W1: constrain N1-N2 of the DD pairs whose WL is fixed by the MW average */
+        int nmin=ex->wl_nmin>0?ex->wl_nmin:30,napp=0,p,q;
+        double thr=ex->wl_thr>0.0?ex->wl_thr:0.15,smax=ex->wl_sigmax>0.0?ex->wl_sigmax:0.12;
+        double sc=ex->wl_sigc>0.0?ex->wl_sigc:0.02;
+        for (p=0;p<nb0;p++) {
+            int r1=ix[p*2]-na,t1=ix[p*2+1]-na,r2,t2,idx[4];
+            double mr,mt,vr,vt,dd,sig,hv[4]={1.0,-1.0,-1.0,1.0};
+            if (r1/MAXSAT!=0||t1/MAXSAT!=0) continue; /* start from the f=0 pair */
+            for (q=0;q<nb0;q++) if (ix[q*2]-na==r1+MAXSAT&&ix[q*2+1]-na==t1+MAXSAT) break;
+            if (q>=nb0) continue;
+            r1%=MAXSAT; t1%=MAXSAT; r2=r1; t2=t1;
+            if (ext_mw.n[r1]<nmin||ext_mw.n[t1]<nmin) continue;
+            mr=ext_mw.mean[r1]; mt=ext_mw.mean[t1];
+            vr=ext_mw.m2[r1]/(ext_mw.n[r1]-1)/ext_mw.n[r1]; vt=ext_mw.m2[t1]/(ext_mw.n[t1]-1)/ext_mw.n[t1];
+            dd=mr-mt; sig=SQRT(vr+vt);
+            g_wl_stat[0]++;
+            if (getenv("WL_DBG")) fprintf(stderr,"WLD %.0f %d-%d n=%d,%d sig=%.3f dd=%.3f frac=%.3f flt=%.3f\n",rtk->sol.time.time+rtk->sol.time.sec,r1+1,t1+1,ext_mw.n[r1],ext_mw.n[t1],sig,dd,dd-floor(dd+0.5),(rtk->x[ix[p*2]]-rtk->x[ix[p*2+1]])-(rtk->x[ix[q*2]]-rtk->x[ix[q*2+1]]));
+            if (sig>smax||fabs(dd-floor(dd+0.5))>thr) continue;
+            idx[0]=ix[p*2]; idx[1]=ix[p*2+1]; idx[2]=ix[q*2]; idx[3]=ix[q*2+1];
+            if (!napp) { /* constrain copies of x,P, restored at the end */
+                ext_xs=rtk->x; ext_Ps=rtk->P;
+                rtk->x=mat(nx,1); rtk->P=mat(nx,nx);
+                matcpy(rtk->x,ext_xs,nx,1); matcpy(rtk->P,ext_Ps,nx,nx);
+            }
+            wl_constrain(rtk->x,rtk->P,nx,idx,hv,floor(dd+0.5),sc*sc);
+            napp++; g_wl_stat[1]++;
+            (void)r2; (void)t2;
+        }
+        if (napp) g_wl_stat[2]++;
+    }
+    y=mat(nb0,1); DP=mat(nb0,nx-na); b=mat(nb0,2); db=mat(nb0,1); Qb=mat(nb0,nb0);
+    Qab=mat(na,nb0); QQ=mat(na,nb0); cr=mat(nb0,1);
+    
+retry:
+    for (nb=nb0;nb>1;) {
+        for (i=0;i<nb;i++) y[i]=rtk->x[ix[i*2]]-rtk->x[ix[i*2+1]];
+        for (j=0;j<nx-na;j++) for (i=0;i<nb;i++) {
+            DP[i+j*nb]=rtk->P[ix[i*2]+(na+j)*nx]-rtk->P[ix[i*2+1]+(na+j)*nx];
+        }
+        for (j=0;j<nb;j++) for (i=0;i<nb;i++) {
+            Qb[i+j*nb]=DP[i+(ix[j*2]-na)*nb]-DP[i+(ix[j*2+1]-na)*nb];
+        }
+        for (j=0;j<nb;j++) for (i=0;i<na;i++) {
+            Qab[i+j*na]=rtk->P[i+ix[j*2]*nx]-rtk->P[i+ix[j*2+1]*nx];
+        }
+        if ((info=lambda(nb,2,y,Qb,b,s))) {
+            errmsg(rtk,"lambda error (info=%d)\n",info);
+            break;
+        }
+        rtk->sol.ratio=s[0]>0?(float)(s[1]/s[0]):0.0f;
+        if (rtk->sol.ratio>999.9) rtk->sol.ratio=999.9f;
+        if (!n1pass&&nb==nb0) ratio0=rtk->sol.ratio;
+        
+        /* satellite removal criterion (largest value removed first) */
+        for (i=0;i<nb;i++) {
+            k=ix[i*2+1]-na;
+            cr[i]=ex->par==1?-rtk->ssat[k%MAXSAT].azel[1]:
+                  (ex->par==2?Qb[i+i*nb]:fabs(y[i]-b[i])/SQRT(Qb[i+i*nb]));
+        }
+        thr=!n1pass&&nb<nb0&&ex->parratio>0.0?ex->parratio:opt->thresar[0];
+        if (n1pass&&thr<ex->n1_ratio*ratio0) thr=ex->n1_ratio*ratio0; /* N1: must beat the full set */
+        if (n1pass&&thr<ex->n1_thr) thr=ex->n1_thr;
+        if (s[0]<=0.0||s[1]/s[0]>=thr) {
+            for (i=0;i<na;i++) {
+                rtk->xa[i]=rtk->x[i];
+                for (j=0;j<na;j++) rtk->Pa[i+j*na]=rtk->P[i+j*nx];
+            }
+            for (i=0;i<nb;i++) {
+                bias[i]=b[i];
+                y[i]-=b[i];
+            }
+            if (matinv(Qb,nb)) { nb=0; break; }
+            matmul("NN",nb,1,nb, 1.0,Qb ,y,0.0,db);
+            matmul("NN",na,1,nb,-1.0,Qab,db,1.0,rtk->xa);
+            matmul("NN",na,nb,nb, 1.0,Qab,Qb ,0.0,QQ);
+            matmul("NT",na,na,nb,-1.0,QQ ,Qab,1.0,rtk->Pa);
+            
+            /* M1: fixed position must be statistically close to float position */
+            ok=1;
+            if (ex->chi2pos>0.0) {
+                for (i=0;i<3;i++) {
+                    dx[i]=rtk->xa[i]-rtk->x[i];
+                    for (j=0;j<3;j++) P3[i+j*3]=rtk->P[i+j*nx];
+                }
+                if (matinv(P3,3)) ok=0;
+                else {
+                    for (q=0.0,i=0;i<3;i++) for (j=0;j<3;j++) q+=dx[i]*P3[i+j*3]*dx[j];
+                    if (q>ex->chi2pos) {
+                        ok=0;
+                        errmsg(rtk,"fix rejected by position test (nb=%d chi2=%.1f)\n",nb,q);
+                    }
+                }
+            }
+            if (ok) break;
+        }
+        else errmsg(rtk,"ambiguity validation failed (nb=%d ratio=%.2f s=%.2f/%.2f)\n",
+                    nb,s[1]/s[0],s[0],s[1]);
+        
+        /* M2: partial AR, remove one satellite and retry */
+        if (!ex->par||n1pass||nb-1<pmin) { nb=0; break; }
+        for (d=0,i=1;i<nb;i++) if (cr[i]>cr[d]) d=i;
+        k=ix[d*2+1]-na; rtk->ssat[k%MAXSAT].fix[k/MAXSAT]=1;
+        for (i=d;i<nb-1;i++) { ix[i*2]=ix[i*2+2]; ix[i*2+1]=ix[i*2+3]; }
+        nb--;
+    }
+    if (!ok) nb=0;
+    
+    if (ex->n1_mindrop>0) {
+        if (n1pass) {
+            if (nb>0) { /* accepted: keep the satellite excluded */
+                ext_st.n1ex[nbf]=ex->n1_hold>0?ex->n1_hold:1;
+                ext_st.n1last=nbf+1;
+            }
+            else { /* rejected: restore the full-set state */
+                for (i=0;i<MAXSAT;i++) for (j=0;j<NFREQ;j++) rtk->ssat[i].fix[j]=fix0[i][j];
+                rtk->sol.ratio=(float)ratio0;
+            }
+        }
+        else if (nb==0&&anyex) { /* the reduced set stopped working: release all exclusions (demo5 restore) */
+            for (k=0;k<MAXSAT;k++) ext_st.n1ex[k]=0;
+        }
+        else if (nb==0&&nb0>=ex->n1_mindrop) { /* try excluding the next satellite, round-robin */
+            int cand=-1,cmin=-1,nr=0;
+            for (i=0;i<nb00;i++) {
+                k=(ix0[i*2+1]-na)%MAXSAT;
+                if (k>=ext_st.n1last&&(cand<0||k<cand)) cand=k;
+                if (cmin<0||k<cmin) cmin=k;
+            }
+            if (cand<0) cand=cmin;
+            for (i=0;i<nb00;i++) if ((ix0[i*2+1]-na)%MAXSAT!=cand) nr++;
+            ext_st.n1last=cand+1;
+            if (cand>=0&&nr>=4&&nr>=pmin) {
+                for (i=0;i<MAXSAT;i++) for (j=0;j<NFREQ;j++) rtk->ssat[i].fix[j]=fix0[i][j];
+                for (nb=i=0;i<nb00;i++) {
+                    k=ix0[i*2+1]-na;
+                    if (k%MAXSAT==cand) { rtk->ssat[cand].fix[k/MAXSAT]=1; continue; }
+                    ix[nb*2]=ix0[i*2]; ix[nb*2+1]=ix0[i*2+1]; nb++;
+                }
+                nbf=cand; nb0=nb; n1pass=1; ok=0;
+                goto retry;
+            }
+        }
+    }
+    
+    /* M1: consistency of consecutive candidate fixes */
+    if (nb>0&&ex->nconsist>0) {
+        tt=rtk->tt>1.0?rtk->tt:1.0;
+        dtc=timediff(rtk->sol.time,ext_st.tc);
+        for (q=0.0,i=0;i<3;i++) q+=SQR(rtk->xa[i]-ext_st.xc[i]);
+        if (ext_st.cnt>0&&dtc>0.0&&dtc<=1.5*tt&&
+            SQRT(q)<=ex->jump0+(opt->mode==PMODE_KINEMA?ex->vmax*dtc:0.0)) {
+            ext_st.cnt++;
+        }
+        else ext_st.cnt=1;
+        ext_st.tc=rtk->sol.time;
+        for (i=0;i<3;i++) ext_st.xc[i]=rtk->xa[i];
+        if (ext_st.cnt<ex->nconsist) nb=0;
+    }
+    else if (nb==0) ext_st.cnt=0;
+    
+    if (nb>1) restamb(rtk,bias,nb,xa);
+    if (ext_xs) { /* W1: restore the unconstrained float solution */
+        free(rtk->x); free(rtk->P); rtk->x=ext_xs; rtk->P=ext_Ps;
+    }
+    free(ix);
+    free(y); free(DP); free(b); free(db); free(Qb); free(Qab); free(QQ); free(cr);
+    if (ix0) free(ix0);
+    return nb;
+}
+#endif
 /* validation of solution ----------------------------------------------------*/
 static int valpos(rtk_t *rtk, const double *v, const double *R, const int *vflg,
                   int nv, double thres)
@@ -1504,6 +1792,29 @@ static int relpos(rtk_t *rtk, const obsd_t *obs, int nu, int nr,
         free(freq);
         return 0;
     }
+#ifdef ELISESDR_RTK_EXT
+    memset(ext_snr,0,sizeof(ext_snr));
+    for (i=0;i<ns;i++) for (j=0;j<nf&&j<NFREQ;j++) ext_snr[sat[i]-1][j]=obs[iu[i]].SNR[j]*SNR_UNIT;
+    if (g_rtkext.wl_mode&&nf>=2) { /* W1: SD MW (WL cycles) of this epoch */
+        memset(ext_mwok,0,sizeof(ext_mwok));
+        for (i=0;i<ns;i++) {
+            const obsd_t *o[2]={obs+iu[i],obs+ir[i]};
+            double f1=sat2freq(sat[i],o[0]->code[0],nav),f2=sat2freq(sat[i],o[0]->code[1],nav),l1,l2,mw[2];
+            int r,ok=f1>0.0&&f2>0.0&&fabs(f1-f2)>1E3;
+            l1=ok?CLIGHT/f1:0.0; l2=ok?CLIGHT/f2:0.0;
+            for (r=0;ok&&r<2;r++) ok=o[r]->L[0]!=0.0&&o[r]->L[1]!=0.0&&o[r]->P[0]!=0.0&&o[r]->P[1]!=0.0;
+            if (!ok) continue;
+            for (r=0;r<2;r++) {
+                double lw=(f1*l1*o[r]->L[0]-f2*l2*o[r]->L[1])/(f1-f2); /* WL phase (m) */
+                double pn=(f1*o[r]->P[0]+f2*o[r]->P[1])/(f1+f2);       /* NL code (m) */
+                mw[r]=(lw-pn)*(f1-f2)/CLIGHT;                          /* cycles of lambda_WL */
+            }
+            ext_mwep[sat[i]-1]=mw[0]-mw[1]; ext_mwok[sat[i]-1]=1;
+            /* LLI slip flags of rover/base on either frequency are applied in wl_accum() */
+            ext_mwok[sat[i]-1]|=(((o[0]->LLI[0]|o[0]->LLI[1]|o[1]->LLI[0]|o[1]->LLI[1])&1)?2:0);
+        }
+    }
+#endif
     /* temporal update of states */
     udstate(rtk,obs,sat,iu,ir,ns,nav);
     
@@ -1539,6 +1850,31 @@ static int relpos(rtk_t *rtk, const obsd_t *obs, int nu, int nr,
             stat=SOLQ_NONE;
             break;
         }
+#ifdef ELISESDR_RTK_EXT
+        /* M3: IGG-III down-weighting of large standardized post-fit residuals */
+        if (g_rtkext.igg1>0.0&&zdres(0,obs,nu,rs,dts,var,svh,nav,xp,opt,0,y,e,azel,freq)) {
+            double *v2=mat(ny,1),*R2=mat(ny,ny),*mw=mat(ny,1),z;
+            int *vf2=imat(ny,1),k,nw=0;
+            if (ddres(rtk,nav,dt,xp,Pp,sat,y,e,azel,freq,iu,ir,ns,v2,NULL,R2,vf2)==nv) {
+                for (k=0;k<nv;k++) {
+                    z=fabs(v2[k])/SQRT(R2[k+k*nv]);
+                    mw[k]=z<=g_rtkext.igg0?1.0:(z<g_rtkext.igg1?
+                          z/g_rtkext.igg0*SQR((g_rtkext.igg1-g_rtkext.igg0)/(g_rtkext.igg1-z)):1E6);
+                    if (mw[k]>1.0) nw++;
+                }
+                if (nw>0) {
+                    for (k=0;k<nv*nv;k++) R[k]*=SQRT(mw[k%nv]*mw[k/nv]);
+                    matcpy(xp,rtk->x,rtk->nx,1);
+                    matcpy(Pp,rtk->P,rtk->nx,rtk->nx);
+                    if (filter(xp,Pp,H,v,R,rtk->nx,nv)) {
+                        errmsg(rtk,"filter error (reweighted)\n");
+                        stat=SOLQ_NONE;
+                    }
+                }
+            }
+            free(v2); free(R2); free(mw); free(vf2);
+        }
+#endif
         trace(4,"x(%d)=",i+1); tracemat(4,xp,1,NR(opt),13,4);
     }
     if (stat!=SOLQ_NONE&&zdres(0,obs,nu,rs,dts,var,svh,nav,xp,opt,0,y,e,azel,
@@ -1547,6 +1883,19 @@ static int relpos(rtk_t *rtk, const obsd_t *obs, int nu, int nr,
         /* post-fit residuals for float solution */
         nv=ddres(rtk,nav,dt,xp,Pp,sat,y,e,azel,freq,iu,ir,ns,v,NULL,R,vflg);
         
+#ifdef ELISESDR_RTK_EXT
+        if (getenv("RTK_RESDUMP")) { /* float post-fit DD residuals: t type f el_j el_i v sigma */
+            static FILE *fdump=NULL;
+            if (!fdump) fdump=fopen(getenv("RTK_RESDUMP"),"w");
+            for (i=0;fdump&&i<nv;i++) {
+                int sj=(vflg[i]>>8)&0xFF,si=(vflg[i]>>16)&0xFF;
+                if (!sj||!si) continue;
+                fprintf(fdump,"%.0f %d %d %.2f %.2f %.4f %.4f %.1f %.1f\n",time.time+time.sec,(vflg[i]>>4)&0xF,
+                        vflg[i]&0xF,rtk->ssat[sj-1].azel[1]*R2D,rtk->ssat[si-1].azel[1]*R2D,
+                        v[i],SQRT(R[i+i*nv]),ext_snr[sj-1][vflg[i]&0x3],ext_snr[si-1][vflg[i]&0x3]);
+            }
+        }
+#endif
         /* validation of float solution */
         if (valpos(rtk,v,R,vflg,nv,4.0)) {
             
@@ -1568,7 +1917,11 @@ static int relpos(rtk_t *rtk, const obsd_t *obs, int nu, int nr,
         else stat=SOLQ_NONE;
     }
     /* resolve integer ambiguity by LAMBDA */
+#ifdef ELISESDR_RTK_EXT
+    if (stat!=SOLQ_NONE&&resamb_ext(rtk,bias,xa)>1) {
+#else
     if (stat!=SOLQ_NONE&&resamb_LAMBDA(rtk,bias,xa)>1) {
+#endif
         
         if (zdres(0,obs,nu,rs,dts,var,svh,nav,xa,opt,0,y,e,azel,freq)) {
             
@@ -1663,6 +2016,10 @@ extern void rtkinit(rtk_t *rtk, const prcopt_t *opt)
     int i;
     
     trace(3,"rtkinit :\n");
+#ifdef ELISESDR_RTK_EXT
+    memset(&ext_st,0,sizeof(ext_st));
+    memset(&ext_mw,0,sizeof(ext_mw)); memset(ext_mwok,0,sizeof(ext_mwok));
+#endif
     
     rtk->sol=sol0;
     for (i=0;i<6;i++) rtk->rb[i]=0.0;

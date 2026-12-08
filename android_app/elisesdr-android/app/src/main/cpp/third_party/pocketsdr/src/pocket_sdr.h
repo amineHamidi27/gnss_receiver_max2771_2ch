@@ -296,7 +296,9 @@ typedef struct {                // SDR PVT type
     int nsat, nch;              // number of satellites and updated channels
     obs_t *obs;                 // observation data
     nav_t *nav;                 // navigation data
-    sol_t *sol;                 // PVT solution
+    sol_t *sol;                 // PVT solution (EKF position when the ekf option is on and converged)
+    sol_t sol_pnt;              // EliseSDR: pntpos solution of the epoch (RTK hook), same as sol without EKF
+    void *ekf;                  // EliseSDR: static EKF state (ekf_pvt_t)
     ssat_t *ssat;               // satellite status
     rtcm_t *rtcm;               // RTCM control
     double latency;             // solution latency (s)

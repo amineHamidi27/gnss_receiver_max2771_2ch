@@ -1,0 +1,17 @@
+     1.4            M                                       ANTEX VERSION / SYST
+A                                                           PCV TYPE / REFANT
+                                                            END OF HEADER
+                                                            START OF ANTENNA
+ELISE2ANT       NONE                                        TYPE / SERIAL NO
+     0.0                                                    DAZI
+     0.0  90.0   5.0                                        ZEN1 / ZEN2 / DZEN
+     2                                                      # OF FREQUENCIES
+   G01                                                      START OF FREQUENCY
+      0.00      0.00      0.00                              NORTH / EAST / UP
+   NOAZI    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+   G01                                                      END OF FREQUENCY
+   G02                                                      START OF FREQUENCY
+     97.00     25.00    -30.00                              NORTH / EAST / UP
+   NOAZI    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00    0.00
+   G02                                                      END OF FREQUENCY
+                                                            END OF ANTENNA

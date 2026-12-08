@@ -1,0 +1,30 @@
+* Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim5_fx2_crystal.asc
+Vin xi 0 AC 1
+Bamp 0 xo I=-{gm}*V(xi)
+Ro xo 0 {Ro}
+C22 xo 0 12p
+Cp22 xo 0 {Cp}
+Rm xo N001 40
+Lm N001 N002 4.40055m
+Cm N002 xf 10f
+C0 xo xf 3p
+C21 xf 0 12p
+Cp21 xf 0 {Cp}
+Rfl xf 0 1G
+* Sim 5 : oscillateur de Pierce du FX2LP (U3) - quartz XTAL1 24 MHz CL=12 pF, C21 = C22 = 12 pF
+* Quartz (modele typique 24 MHz fondamental, HYPOTHESE) : C0 = 3 pF, Cm = 10 fF, Rm = 40 ohm, Lm = 4.401 mH (calcule pour que f = 24.000000 MHz exactement avec CL = 12 pF).
+* Amplificateur = inverseur gm = 5 mS, Ro = 2 kohm (HYPOTHESE). Boucle ouverte coupee en xi : la frequence d'oscillation est celle ou la phase de V(xf)/V(xi) = 0 (|T| > 1 = demarrage).
+* Cp = capacite parasite PAR BROCHE (broche FX2LP + piste) ajoutee a C21 et C22. CL_eff = (12p+Cp)/2. Cp = 12 pF donne CL = 12 pF (calibrage : doit redonner ~0 ppm).
+* entree XTALIN (boucle ouverte)
+* inverseur gm (XTALOUT)
+* quartz XTAL1 24 MHz 12 pF : branche motionnelle Rm-Lm-Cm || C0
+.param gm=5m
+.param Ro=2k
+.param Cp=0
+.step param Cp list 0 2p 3p 6p 10p 12p
+.ac lin 40001 23.98Meg 24.04Meg
+.meas AC dppm FIND (frequency-24Meg)/24 WHEN ph(V(xf))=0 FALL=1
+.meas AC tosc FIND mag(V(xf)) WHEN ph(V(xf))=0 FALL=1
+.meas AC fosc FIND frequency WHEN ph(V(xf))=0 FALL=1
+.backanno
+.end

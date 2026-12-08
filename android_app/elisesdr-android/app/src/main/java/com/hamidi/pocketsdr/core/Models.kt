@@ -18,6 +18,19 @@ data class ChannelStatus(
     val elDeg: Double,
     val azDeg: Double,
     val used: Boolean,
+    /** Carrier lock indicator cos(2 phi), -1..1 (1 = locked). Fields below are absent on old 11-field lines. */
+    val pli: Double = Double.NaN,
+    val bitSync: Boolean = false,
+    val frameSync: Boolean = false,
+    val reversed: Boolean = false,
+    val navOk: Int = 0,
+    val navErr: Int = 0,
+    /** Time of week (s) or NaN. */
+    val towS: Double = Double.NaN,
+    /** A valid broadcast ephemeris is held for this satellite. */
+    val eph: Boolean = false,
+    /** ~120 s mean L1 ionospheric delay from P2-P1 (m), NaN if unavailable. */
+    val ionoM: Double = Double.NaN,
 ) {
     /** Constellation letter: G, E, C, R, J, I. */
     val system: Char get() = sat.firstOrNull() ?: '?'
@@ -42,10 +55,15 @@ data class ChannelStatus(
                     cn0 !in -10.0..100.0 || lockSec < 0.0 || elDeg !in -90.0..90.0 ||
                     azDeg !in 0.0..360.0 || used !in 0..1
                 ) return@mapNotNull null
+                // Optional tracking details (fields 12..20); missing or malformed -> defaults.
+                fun d(i: Int) = f.getOrNull(i)?.toDoubleOrNull()?.takeIf { !it.isInfinite() } ?: Double.NaN
+                fun n(i: Int) = f.getOrNull(i)?.toIntOrNull() ?: 0
                 ChannelStatus(
                     sat = f[0], sig = f[1], prn = prn,
                     rfch = rfch, cn0 = cn0, doppler = doppler, lockSec = lockSec,
                     towValid = towValid, elDeg = elDeg, azDeg = azDeg, used = used == 1,
+                    pli = d(11), bitSync = n(12) > 0, frameSync = n(13) > 0, reversed = n(14) > 0,
+                    navOk = n(15), navErr = n(16), towS = d(17), eph = n(18) > 0, ionoM = d(19),
                 )
             }.toList()
     }
@@ -176,4 +194,6 @@ data class TrackPoint(
     /** Doppler velocity east / north (m/s), null if unknown. */
     val velE: Double? = null,
     val velN: Double? = null,
+    /** Solution quality (RtkQuality code): FIX / FLOAT from RTK, SINGLE for the point position. */
+    val quality: Int = RtkQuality.SINGLE,
 )

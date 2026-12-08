@@ -1,0 +1,95 @@
+* Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim1_rf_ch1_L1.asc
+V1 src 0 AC 1
+Rs src J1 50
+C1 J1 N009 470p
+Lc1 N009 n2 {par*0.4n+1p}
+Lc2 n2 N013 {par*0.3n+1p}
+C2 N013 0 1.7p
+L1 n2 N010 5.6n
+RL1 N010 lna {par*1.58+1m}
+Rin lna N011 {Rin}
+Lin N011 N012 {Lin}
+Cin N012 0 {Cin}
+Rfl N012 0 1G
+L4 J1 N001 68n
+RL4 N001 vb 2
+Cp4 J1 vb {cpch}
+Ls_C15 vb N003 {par*0.4n+1p}
+Rs_C15 N003 N006 {par*0.15+1m}
+C15 N006 0 100p
+Ls_C19 vb N004 {par*0.6n+1p}
+Rs_C19 N004 N007 {par*0.05+1m}
+C19 N007 0 0.1µ
+Ls_C44 vb N005 {par*1n+1p}
+Rs_C44 N005 N008 {par*0.01+1m}
+C44 N008 0 10µ
+Rdc_FB1 vb N002 0.2
+Rp_FB1 N002 vusb 900
+Lp_FB1 N002 vusb 1.4µ
+Cp_FB1 N002 vusb 0.15p
+V5 vusb 0 DC 5 AC 0
+I1 zl 0 AC 1
+Lz zl N014 68n
+Rz N014 0 2
+Cpz zl 0 {cpch}
+* Sim 1 : entree RF CH1 / L1 (J1 -> LNAIN_HI de U1) + bias-tee antenne (PCB reel : J -> C serie -> C shunt -> L serie -> LNA)
+* Source 1 V AC + Rs=50 ohm (port SMA). S11: RL = -20log|2V(J1)-1|. Transmission = puissance dans Rin / puissance disponible (dB).
+* Modele LNA = Rin + Lin + Cin en serie (impedance non donnee par Maxim). cas 1,2 : conjuguee du reseau (adaptation parfaite a f0 = hypothese).
+* cas 3 : ajuste sur la courbe toc03 du datasheet (RL~10 dB sur 1.2-1.6 GHz) ; cas 4 : RL = 10 dB a f0 (R x k) ; cas 5-7 : Cp de la self de choc 0.05/0.2/0.4 pF.
+* Parasites (cas>=2) : ESL des condensateurs, Q=35 des selfs d'adaptation, Cp de la self 68 nH (SRF~2 GHz), ferrite generique 600 ohm@100MHz.
+* Modele LNA : Rin + Lin + Cin (voir .param) ; Rfl 1G = simple chemin DC (evite un noeud flottant)
+* Ref. U1 LNAIN_HI (pin 19)
+* Condensateurs : ESL/ESR de 0402/0603/0805 typiques (hypothese)
+* Ferrite FB1 generique 0603 : 0.2 ohm DC + (900 ohm || 1.4 uH || 0.15 pF) ~ 600 ohm @100 MHz
+* +5 V USB (AC=0)
+* Self de choc L4 68 nH (+ R serie 2 ohm, Cp en //)
+* Banc : |Z| de la self de choc L4 seule (source de courant 1 A AC -> V(zl) = Z). Montre la resonance propre (SRF).
+* Directives SPICE (resultats .meas dans le .log : valeurs AC affichees en "dB" = 20log10 de la valeur reelle)
+.param case=1
+.param par=table(case,1,0,2,1,3,1,4,1,5,1,6,1,7,1)
+.param cpch=table(case,1,1e-15,2,1e-13,3,1e-13,4,1e-13,5,5e-14,6,2e-13,7,4e-13)
+.param Rin=table(case,1,29.152,2,29.152,3,37.17,4,56.115,5,29.152,6,29.152,7,29.152)
+.param Lin=table(case,1,1e-12,2,1e-12,3,1e-12,4,1e-12,5,1e-12,6,1e-12,7,1e-12)
+.param Cin=table(case,1,3.2822e-12,2,3.2822e-12,3,2.17e-12,4,3.2822e-12,5,3.2822e-12,6,3.2822e-12,7,3.2822e-12)
+.step param case 1 7 1
+.ac dec 400 0.8Gig 2.2Gig
+.meas AC rl_L1 FIND 1/mag(2*V(j1)-1) AT 1575.42Meg
+.meas AC tg_L1 FIND mag(I(Rin))*sqrt(200*Rin) AT 1575.42Meg
+.meas AC lk_L1 FIND mag(V(vb))/mag(V(j1)) AT 1575.42Meg
+.meas AC zc_L1 FIND mag(V(zl)) AT 1575.42Meg
+.meas AC rl_B1 FIND 1/mag(2*V(j1)-1) AT 1561.1Meg
+.meas AC tg_B1 FIND mag(I(Rin))*sqrt(200*Rin) AT 1561.1Meg
+.meas AC lk_B1 FIND mag(V(vb))/mag(V(j1)) AT 1561.1Meg
+.meas AC zc_B1 FIND mag(V(zl)) AT 1561.1Meg
+.meas AC rl_G1 FIND 1/mag(2*V(j1)-1) AT 1602Meg
+.meas AC tg_G1 FIND mag(I(Rin))*sqrt(200*Rin) AT 1602Meg
+.meas AC lk_G1 FIND mag(V(vb))/mag(V(j1)) AT 1602Meg
+.meas AC zc_G1 FIND mag(V(zl)) AT 1602Meg
+.meas AC rlg_900 FIND 1/mag(2*V(j1)-1) AT 900Meg
+.meas AC tgg_900 FIND mag(I(Rin))*sqrt(200*Rin) AT 900Meg
+.meas AC rlg_1000 FIND 1/mag(2*V(j1)-1) AT 1000Meg
+.meas AC tgg_1000 FIND mag(I(Rin))*sqrt(200*Rin) AT 1000Meg
+.meas AC rlg_1100 FIND 1/mag(2*V(j1)-1) AT 1100Meg
+.meas AC tgg_1100 FIND mag(I(Rin))*sqrt(200*Rin) AT 1100Meg
+.meas AC rlg_1200 FIND 1/mag(2*V(j1)-1) AT 1200Meg
+.meas AC tgg_1200 FIND mag(I(Rin))*sqrt(200*Rin) AT 1200Meg
+.meas AC rlg_1300 FIND 1/mag(2*V(j1)-1) AT 1300Meg
+.meas AC tgg_1300 FIND mag(I(Rin))*sqrt(200*Rin) AT 1300Meg
+.meas AC rlg_1400 FIND 1/mag(2*V(j1)-1) AT 1400Meg
+.meas AC tgg_1400 FIND mag(I(Rin))*sqrt(200*Rin) AT 1400Meg
+.meas AC rlg_1500 FIND 1/mag(2*V(j1)-1) AT 1500Meg
+.meas AC tgg_1500 FIND mag(I(Rin))*sqrt(200*Rin) AT 1500Meg
+.meas AC rlg_1600 FIND 1/mag(2*V(j1)-1) AT 1600Meg
+.meas AC tgg_1600 FIND mag(I(Rin))*sqrt(200*Rin) AT 1600Meg
+.meas AC rlg_1700 FIND 1/mag(2*V(j1)-1) AT 1700Meg
+.meas AC tgg_1700 FIND mag(I(Rin))*sqrt(200*Rin) AT 1700Meg
+.meas AC rlg_1800 FIND 1/mag(2*V(j1)-1) AT 1800Meg
+.meas AC tgg_1800 FIND mag(I(Rin))*sqrt(200*Rin) AT 1800Meg
+.meas AC rlg_1900 FIND 1/mag(2*V(j1)-1) AT 1900Meg
+.meas AC tgg_1900 FIND mag(I(Rin))*sqrt(200*Rin) AT 1900Meg
+.meas AC rlg_2000 FIND 1/mag(2*V(j1)-1) AT 2000Meg
+.meas AC tgg_2000 FIND mag(I(Rin))*sqrt(200*Rin) AT 2000Meg
+.meas AC zpk MAX mag(V(zl))
+.meas AC rlmin MAX 1/mag(2*V(j1)-1)
+.backanno
+.end

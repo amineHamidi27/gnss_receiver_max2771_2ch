@@ -14,9 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pocket_sdr.h"
+#include "slip_tdcp.h"
+#include "rtkext.h"
 
 #define JNI_FN(name) Java_com_hamidi_pocketsdr_core_NativeSdr_##name
 #define NST 26                      // size of the status array returned to Kotlin
+#define STARTUP_LOCK 30             // epochs before a phase bias new to the filter enters AR
 
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 static int enabled = 0;
@@ -34,6 +37,26 @@ static gtime_t base_time;
 static int base_pos_rtcm = 1;       // 1: base position from RTCM 1005/1006, 0: manual
 static double base_rr[3];           // base position (ECEF) in use, 0 if unknown
 static long base_epochs = 0, base_bytes = 0;
+
+// Experimental per-satellite correction of the rover GPS L2 carrier phase (cycles).
+// On 2026-10-19 (base ENSMM, L2S rover vs L2X base) each GPS satellite showed a constant
+// non-integer L2 double-difference offset that repeated after re-acquisition; it breaks the
+// L1+L2 ambiguity resolution. When a table is set, satellites in the table get L2 - corr,
+// the others lose their L2 data (L1 only). Empty table: L2 used as is (previous behaviour).
+static double l2corr[MAXSAT];
+static uint8_t l2corr_set[MAXSAT];
+static int l2corr_n = 0;
+
+// L2 antenna phase-centre offset of the rover (E, N, U in metres, L2 antenna minus L1 antenna).
+// With two separate antennas (CH1 = L1, CH2 = L2, ~10 cm apart) the L2 range differs from the L1
+// range by -e.off per satellite direction, which shows up as per-satellite L2 double-difference
+// offsets. RTKLIB removes it in antmodel() through pcvr[0].off[1] (pcv_t.off is E/N/U for a
+// receiver antenna, see readantex()); it applies to L2 code and phase. Alternative to l2corr:
+// the app passes an empty table when this offset is set.
+static double l2ant[3] = {0.0, 0.0, 0.0};
+
+static double fix_guard_s = 0.0;    // start-up guard (s): no FIX before t_first + fix_guard_s
+static gtime_t t_first;             // time of the first RTK solution since nativeRtkStart
 
 static eph_t *eph_buf = NULL;       // rover + base ephemerides for rtkpos()
 static int eph_max = 0;
@@ -84,9 +107,16 @@ JNIEXPORT void JNICALL JNI_FN(nativeRtkConfig)(JNIEnv *env, jclass cls,
     // from one window; they still help the float solution above elmask). RTKLIB default: 0.
     popt.elmaskar  = (elmask > 15.0 ? elmask : 15.0) * D2R;
     popt.elmaskhold = popt.elmaskar;
-    // a satellite joins ambiguity resolution only after 30 s of continuous lock: a rising or
-    // reacquired satellite broke a 236 s fix at once (2026-10-14); 60 s left too few Galileo
-    popt.minlock = 30;
+    // a satellite joins ambiguity resolution after 5 s of continuous lock (30 s until 2026-12-05:
+    // a rising satellite broke a 236 s fix on 2026-10-14, but that was with the CH1 LO phase hits,
+    // fixed since by RDIV=20). Code/phase error ratio 300 (RTKLIB default 100): the double-difference
+    // code is 3-8 m (multipath) and pulled the float solution. Host replay of rtk_engine.c on
+    // 2026-12-05 (3 data sets, static, L1+L2, minAmb 6): stable fix 375 s instead of 460 s, 104 fixes
+    // instead of 0 on the 10-min capture, no false fix, same precision (~1 cm). With minAmb 0 and
+    // L1 only, a fix 2 s after the start can be wrong (18 m): keep minAmb >= 6 and a fix guard of 60 s.
+    // See experiments/261205_rtk_sauts_phase.
+    popt.minlock = 5;
+    popt.eratio[0] = popt.eratio[1] = 300.0;
     popt.modear  = armode;
     popt.glomodear = 0;
     popt.thresar[0] = ratio;
@@ -118,9 +148,92 @@ JNIEXPORT void JNICALL JNI_FN(nativeRtkConfig)(JNIEnv *env, jclass cls,
     (*env)->ReleaseStringUTFChars(env, posPath, path);
 }
 
+// JNI: per-satellite L2 phase correction table "G05=-0.35,G14=0.27,..." (cycles), "" = off
+JNIEXPORT void JNICALL JNI_FN(nativeRtkL2Corr)(JNIEnv *env, jclass cls, jstring table)
+{
+    const char *s = (*env)->GetStringUTFChars(env, table, NULL);
+    char buf[1024], *p, *save = NULL;
+    snprintf(buf, sizeof(buf), "%s", s ? s : "");
+    if (s) (*env)->ReleaseStringUTFChars(env, table, s);
+
+    pthread_mutex_lock(&mtx);
+    memset(l2corr, 0, sizeof(l2corr));
+    memset(l2corr_set, 0, sizeof(l2corr_set));
+    l2corr_n = 0;
+    for (p = strtok_r(buf, ",; \t\n", &save); p; p = strtok_r(NULL, ",; \t\n", &save)) {
+        char *eq = strchr(p, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        int sat = satid2no(p);
+        if (sat <= 0 || sat > MAXSAT) continue;
+        l2corr[sat - 1] = atof(eq + 1);
+        l2corr_set[sat - 1] = 1;
+        l2corr_n++;
+    }
+    pthread_mutex_unlock(&mtx);
+}
+
+// JNI: opt-in TDCP cycle-slip detector on the rover observations (slip_tdcp.c). The receiver does
+// not flag all slips (L2 half cycles, receiver-wide L2 jumps): a detected slip sets LLI bit 0 so
+// that rtkpos() resets the ambiguity. on = 0: off (default). thr: residual threshold in metres
+// (<= 0: 0.05), mode 0: greedy robust fit, 1: consensus fit (see slip_tdcp.h).
+JNIEXPORT void JNICALL JNI_FN(nativeRtkTdcp)(JNIEnv *env, jclass cls, jint on, jdouble thr, jint mode)
+{
+    pthread_mutex_lock(&mtx);
+    slip_tdcp_config(on, thr, 0, mode);
+    pthread_mutex_unlock(&mtx);
+}
+
+// JNI: start-up guard, no FIX output during the first `sec` seconds after nativeRtkStart (the
+// float solution has not converged yet: on 2026-10-22 a 10.5 m false fix with ratio 3.2-3.5
+// came ~30 s after the start). 0 = off.
+JNIEXPORT void JNICALL JNI_FN(nativeRtkFixGuard)(JNIEnv *env, jclass cls, jdouble sec)
+{
+    pthread_mutex_lock(&mtx);
+    fix_guard_s = sec > 0.0 ? sec : 0.0;
+    pthread_mutex_unlock(&mtx);
+}
+
+// JNI: opt-in C/N0 weighting of the rover code (rtkext.h N2): var += k*10^(-(C/N0-snr0)/10) m^2.
+// k fitted on the DD code residuals of 2026-10-22/25 (L1 4.8, L2 2.5 m^2 at 45 dB-Hz); phase has no
+// C/N0 dependence, so phase terms stay 0. Replay of 2026-10-27 (17 min, new data): L1 false fixes
+// -29 % (kinematic) / -40 % (static). on = 0: off (default). Call before nativeRtkStart.
+JNIEXPORT void JNICALL JNI_FN(nativeRtkCn0Weight)(JNIEnv *env, jclass cls, jint on,
+    jdouble kc1, jdouble kc2, jdouble snr0)
+{
+    pthread_mutex_lock(&mtx);
+    g_rtkext.n2_k[0] = g_rtkext.n2_k[1] = 0.0;
+    g_rtkext.n2_k[2] = on ? kc1 : 0.0;
+    g_rtkext.n2_k[3] = on ? kc2 : 0.0;
+    g_rtkext.n2_snr0 = snr0;
+    pthread_mutex_unlock(&mtx);
+}
+
+// JNI: no FIX with fewer than n double-difference ambiguities (rtkext.h minnb, 0 = off). On
+// 2026-10-27 the app held a 0.45 m false fix with 6 satellites and ratio 3.6-9.8; n = 8 removes it
+// and costs 2-4 % of fixes on 2026-10-22/25 (no added false fix). Call before nativeRtkStart.
+JNIEXPORT void JNICALL JNI_FN(nativeRtkMinAmb)(JNIEnv *env, jclass cls, jint n)
+{
+    pthread_mutex_lock(&mtx);
+    g_rtkext.minnb = n > 0 ? n : 0;
+    pthread_mutex_unlock(&mtx);
+}
+
+// JNI: rover L2 antenna offset E,N,U in metres relative to the L1 antenna (call before
+// nativeRtkStart; 0,0,0 = single antenna)
+JNIEXPORT void JNICALL JNI_FN(nativeRtkL2AntOffset)(JNIEnv *env, jclass cls,
+    jdouble e, jdouble n, jdouble u)
+{
+    pthread_mutex_lock(&mtx);
+    l2ant[0] = e; l2ant[1] = n; l2ant[2] = u;
+    pthread_mutex_unlock(&mtx);
+}
+
 JNIEXPORT void JNICALL JNI_FN(nativeRtkStart)(JNIEnv *env, jclass cls)
 {
     pthread_mutex_lock(&mtx);
+    memset(&popt.pcvr[0], 0, sizeof(popt.pcvr[0]));     // L1 offset 0, base (pcvr[1]) untouched
+    for (int i = 0; i < 3; i++) popt.pcvr[0].off[1][i] = l2ant[i];
     if (rtk_ready) rtkfree(&rtk);
     rtkinit(&rtk, &popt);
     rtk_ready = 1;
@@ -131,6 +244,7 @@ JNIEXPORT void JNICALL JNI_FN(nativeRtkStart)(JNIEnv *env, jclass cls)
     base_n = 0;
     base_epochs = base_bytes = 0;
     n_sol = n_fix = 0;
+    t_first.time = 0; t_first.sec = 0.0;
     last_msg[0] = '\0';
     enabled = 1;
     pthread_mutex_unlock(&mtx);
@@ -198,13 +312,78 @@ static int cmp_obs_sat(const void *a, const void *b)
     return ((const obsd_t *)a)->sat - ((const obsd_t *)b)->sat;
 }
 
+// L1 code of the base observation of satellite sat (0: satellite not seen by the base)
+static uint8_t base_l1_code(int sat)
+{
+    for (int i = 0; i < base_n; i++) {
+        if (base_obs[i].sat == sat) return base_obs[i].code[0];
+    }
+    return 0;
+}
+
+// L1 phase family of a code: pairs from different families have different carrier-phase
+// references and leave non-integer double-difference ambiguities. Base ENSMM (C1C/L1C,
+// C1X/L1X), 2026-10-19, 15 min, rnx2rtkp combined: GPS + E1C 0 % fix, GPS + E1B 33 % fix,
+// at the position of the static GPS-only solution. 0: family not known (no judgement).
+static int l1_family(int sys, uint8_t code)
+{
+    if (sys == SYS_GAL) {
+        if (code == CODE_L1B || code == CODE_L1X) return 1;        // E1 data / data+pilot
+        if (code == CODE_L1C) return 2;                            // E1 pilot
+    }
+    if (sys == SYS_GPS || sys == SYS_QZS) {
+        if (code == CODE_L1C) return 1;                            // L1 C/A
+        if (code == CODE_L1S || code == CODE_L1L || code == CODE_L1X) return 2;   // L1C D/P
+    }
+    return 0;
+}
+
+// Score of a rover L1 observation in slot k against the base L1 code (higher is better,
+// 0: not usable): same code 3, same phase family 2, known different family 0, otherwise the
+// previous behaviour (slot 0 only) so that untested code pairs (e.g. C/A vs P(Y)) still work.
+static int code_match(int sys, uint8_t rov, uint8_t base, int k)
+{
+    if (rov == base) return 3;
+    int fr = l1_family(sys, rov), fb = l1_family(sys, base);
+    if (fr && fb) return fr == fb ? 2 : 0;
+    return k == 0 ? 1 : 0;
+}
+
+// slot-1 (L2/E5b) code of the base observation of satellite sat (0: none)
+static uint8_t base_l2_code(int sat)
+{
+    for (int i = 0; i < base_n; i++) {
+        if (base_obs[i].sat == sat) return base_obs[i].P[1] != 0.0 || base_obs[i].L[1] != 0.0 ?
+                                           base_obs[i].code[1] : 0;
+    }
+    return 0;
+}
+
+// Score of a rover slot-1 code against the base slot-1 code (higher is better, 0: not usable):
+// same code 3, same phase family 2, known different family 0, otherwise 1. Families are judged
+// only for Galileo E5b (I data / X data+pilot vs Q pilot, as E1B/E1X vs E1C on L1). GPS L2 is not
+// judged here: L2C against a P(Y) base is handled by the per-satellite l2corr calibration below.
+static int l2_code_match(int sys, uint8_t rov, uint8_t base)
+{
+    if (rov == base) return 3;
+    if (sys == SYS_GAL) {
+        int fr = (rov == CODE_L7I || rov == CODE_L7X) ? 1 : rov == CODE_L7Q ? 2 : 0;
+        int fb = (base == CODE_L7I || base == CODE_L7X) ? 1 : base == CODE_L7Q ? 2 : 0;
+        if (fr && fb) return fr == fb ? 2 : 0;
+    }
+    return 1;
+}
+
 // Called by sdr_pvt_udsol() (Pocket SDR) after each single-point solution,
 // with the PVT mutex held. Runs rtkpos() if base data are available.
+extern void elise_iono_epoch(const obs_t *obs, const nav_t *nav);   // pocketsdr_jni.c, display only
+
 void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav, const sol_t *sol)
 {
     static obsd_t buf[MAXOBS * 2];
-    int nu = 0, mask[MAXSAT] = {0};
+    int nu = 0, ndrop = 0, mask[MAXSAT] = {0};
 
+    elise_iono_epoch(obs, nav);     // L1/L2 ionosphere average for the Tracking screen
     pthread_mutex_lock(&mtx);
     rover_sol = *sol;
     if (!enabled || !rtk_ready || base_n <= 0 || norm(base_rr, 3) < 1e6) {
@@ -212,17 +391,68 @@ void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav, const sol_t *sol)
         pthread_mutex_unlock(&mtx);
         return;
     }
-    // rover: one L1 observation set per satellite (several RF channels may track it)
+    // rover: one L1 observation set per satellite. Several signals of the same band
+    // (L1CA / L1CP, E1B / E1C) share slot 0 or go to the extended slots, in the order of the
+    // selected signals: pick the one whose code matches the base, wherever it is.
     for (int i = 0; i < obs->n && nu < MAXOBS; i++) {
-        const obsd_t *d = obs->data + i;
-        if (d->P[0] == 0.0 || mask[d->sat - 1]) continue;
-        buf[nu] = *d;
+        int sat = obs->data[i].sat, sys = satsys(sat, NULL);
+        if (sat <= 0 || sat > MAXSAT || mask[sat - 1]) continue;
+        mask[sat - 1] = 1;
+        uint8_t bc = base_l1_code(sat);
+        int bi = -1, bk = -1, bs = 0;
+        for (int j = i; j < obs->n; j++) {
+            const obsd_t *e = obs->data + j;
+            if (e->sat != sat) continue;
+            for (int k = 0; k < NFREQ + NEXOBS; k++) {
+                if (k > 0 && k < NFREQ) continue;                  // L1: slot 0 or extended slots
+                if (e->P[k] == 0.0 || !e->code[k] || code2idx(sys, e->code[k]) != 0) continue;
+                int s = bc ? code_match(sys, e->code[k], bc, k) : (k == 0);
+                if (s > bs) { bs = s; bi = j; bk = k; }
+            }
+        }
+        if (bi < 0) {                                               // no L1 phase compatible with the base
+            if (bc) ndrop++;
+            continue;
+        }
+        obsd_t o = obs->data[bi];
+        if (bk != 0) {
+            o.P[0] = o.P[bk]; o.L[0] = o.L[bk]; o.D[0] = o.D[bk];
+            o.SNR[0] = o.SNR[bk]; o.LLI[0] = o.LLI[bk]; o.code[0] = o.code[bk];
+        }
+        for (int k = NFREQ; k < NFREQ + NEXOBS; k++) {
+            o.P[k] = 0.0; o.L[k] = 0.0; o.D[k] = 0.0f; o.code[k] = 0;
+        }
+        // L2 slot: the entry of the satellite whose slot-1 code best matches the base (same test as
+        // L1). Before 2026-11-14 the first entry was taken without any test. Only Galileo E5b
+        // families are judged (l2_code_match); BeiDou/GLONASS/QZSS slot-1 codes are taken as before.
+        // At equal score an entry with carrier phase wins over a code-only entry.
+        o.P[1] = 0.0; o.L[1] = 0.0; o.D[1] = 0.0f; o.SNR[1] = 0; o.LLI[1] = 0; o.code[1] = 0;
+        uint8_t bc2 = base_l2_code(sat);
+        for (int j = 0, bs2 = 0; j < obs->n; j++) {
+            const obsd_t *e = obs->data + j;
+            if (e->sat != sat || e->P[1] == 0.0 || !e->code[1]) continue;
+            int s = bc2 ? l2_code_match(sys, e->code[1], bc2) : 1;
+            if (s == 0) continue;
+            s = 2 * s + (e->L[1] != 0.0);                           // phase breaks ties
+            if (s <= bs2) continue;
+            bs2 = s;
+            o.P[1] = e->P[1]; o.L[1] = e->L[1]; o.D[1] = e->D[1];
+            o.SNR[1] = e->SNR[1]; o.LLI[1] = e->LLI[1]; o.code[1] = e->code[1];
+        }
+        if (l2corr_n > 0 && sys == SYS_GPS && (o.P[1] != 0.0 || o.L[1] != 0.0)) {
+            if (l2corr_set[sat - 1]) {
+                if (o.L[1] != 0.0) o.L[1] -= l2corr[sat - 1];            // calibrated: L2 - corr
+            } else {
+                o.P[1] = 0.0; o.L[1] = 0.0; o.D[1] = 0.0f; o.code[1] = 0; // not calibrated: L1 only
+            }
+        }
+        buf[nu] = o;
         buf[nu++].rcv = 1;
-        mask[d->sat - 1] = 1;
     }
     if (nu < 4) {
-        char m[64];
-        snprintf(m, sizeof(m), "rover: %d satellites with pseudorange (4 needed)", nu);
+        char m[96];
+        snprintf(m, sizeof(m), "rover: %d satellites with pseudorange (4 needed), %d L1 code incompatible with base",
+                 nu, ndrop);
         set_msg(m);
         pthread_mutex_unlock(&mtx);
         return;
@@ -258,6 +488,29 @@ void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav, const sol_t *sol)
         }
     }
     rtk.neb = 0;
+    if (slip_tdcp_enabled()) {      // approximate position: last RTK/single solution of rtkpos(), else PVT
+        const double *rr = norm(rtk.sol.rr, 3) > 1e6 ? rtk.sol.rr : sol->rr;
+        slip_tdcp_check(buf, nu, &nv, rr);
+    }
+    // Start-up lock: RTKLIB applies minlock only after a slip or an outage (udbias); a phase bias
+    // that is not in the filter yet has lock = 0 and enters ambiguity resolution after 1 s. At
+    // start-up the float solution is still metres off and a fix with ratio > 3 can be wrong
+    // (2026-12-05 live: 4.9 m at 17 s with 7 satellites and minAmb 6). A bias new to the filter
+    // (start-up, rising satellite) now waits STARTUP_LOCK epochs; after a slip minlock (5) still
+    // applies. Host replay, 14 cold starts of 2026-12-05: worst fix 10.7 m -> 0.30 m (0.06 m with
+    // L2 U = -2 cm), same time to fix on the other data sets (see experiments/261205_rtk_sauts_phase).
+    {
+        const int nr = (rtk.opt.dynamics == 0 ? 3 : 9) + (rtk.opt.ionoopt != IONOOPT_EST ? 0 : MAXSAT) +
+                       (rtk.opt.tropopt < TROPOPT_EST ? 0 : (rtk.opt.tropopt < TROPOPT_ESTG ? 2 : 6)) +
+                       (rtk.opt.glomodear != 2 ? 0 : NFREQGLO);   // = NR(opt) of rtkpos.c, IB(s,f) = nr+MAXSAT*f+s-1
+        for (int i = 0; i < nu; i++) {
+            int s = buf[i].sat;
+            for (int f = 0; f < rtk.opt.nf; f++) {
+                if (rtk.x[nr + MAXSAT * f + s - 1] == 0.0 && rtk.ssat[s - 1].lock[f] >= 0)
+                    rtk.ssat[s - 1].lock[f] = -STARTUP_LOCK;
+            }
+        }
+    }
     int ok = rtkpos(&rtk, buf, nu + base_n, &nv);
     if (rtk.neb > 0) {
         take_rtk_msg();
@@ -266,10 +519,17 @@ void sdr_pvt_epoch_hook(const obs_t *obs, const nav_t *nav, const sol_t *sol)
                  last_msg, nu, nsel, neph);
         set_msg(m);
     } else if (ok) {
-        char m[96];
-        snprintf(m, sizeof(m), "rover %d obs, base %d obs, %s", nu, base_n,
+        char m[128];
+        snprintf(m, sizeof(m), "rover %d obs (%d dropped: L1 code incompatible with base), base %d obs, %s",
+                 nu, ndrop, base_n,
                  rtk.sol.stat == SOLQ_FIX ? "fixed" : rtk.sol.stat == SOLQ_FLOAT ? "float" : "no RTK");
         set_msg(m);
+    }
+    if (ok && rtk.sol.stat != SOLQ_NONE && t_first.time == 0) t_first = rtk.sol.time;
+    if (ok && rtk.sol.stat == SOLQ_FIX && fix_guard_s > 0.0 &&
+        timediff(rtk.sol.time, t_first) < fix_guard_s) {   // start-up guard: report the float solution
+        for (int i = 0; i < 3; i++) rtk.sol.rr[i] = rtk.x[i];
+        rtk.sol.stat = SOLQ_FLOAT;
     }
     if (ok) {
         if (rtk.sol.stat == SOLQ_FIX || rtk.sol.stat == SOLQ_FLOAT) {

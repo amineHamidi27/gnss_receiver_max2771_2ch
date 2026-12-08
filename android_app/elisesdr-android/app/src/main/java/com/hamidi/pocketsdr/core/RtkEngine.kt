@@ -123,6 +123,17 @@ object RtkEngine {
             val stamp2 = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             File(ReceiverEngine.outputDir(ctx), "elisesdr_${stamp2}_rtktrace.txt").absolutePath
         } else ""
+        // two-antenna L1+L2: the antenna offset and the L2 table are alternatives, offset wins
+        val l2ant = s.rtkFreqs >= 2 && (s.rtkL2AntE != 0.0 || s.rtkL2AntN != 0.0 || s.rtkL2AntU != 0.0)
+        NativeSdr.nativeRtkL2Corr(if (s.rtkFreqs >= 2 && !l2ant) s.rtkL2Corr else "")
+        if (l2ant) NativeSdr.nativeRtkL2AntOffset(s.rtkL2AntE / 100.0, s.rtkL2AntN / 100.0, s.rtkL2AntU / 100.0)
+        else NativeSdr.nativeRtkL2AntOffset(0.0, 0.0, 0.0)
+        // slip detector: 5 cm threshold, consensus fit (mode 1), validated on 2026-10-22 / 10-25
+        NativeSdr.nativeRtkTdcp(if (s.rtkTdcp) 1 else 0, 0.05, 1)
+        NativeSdr.nativeRtkFixGuard(s.rtkFixGuardSec)
+        // C/N0 weighting: k fitted on the 2026-10-22/25 code residuals, 45 dB-Hz reference
+        NativeSdr.nativeRtkCn0Weight(if (s.rtkCn0Weight) 1 else 0, 4.8, 2.5, 45.0)
+        NativeSdr.nativeRtkMinAmb(s.rtkMinAmb)
         NativeSdr.nativeRtkStart()
         NativeSdr.nativeRtkTrace(trace, if (s.rtkTrace) 3 else 0)
         _state.value = RtkUiState(running = true, ntrip = NtripState.CONNECTING, mount = s.rtkMount,

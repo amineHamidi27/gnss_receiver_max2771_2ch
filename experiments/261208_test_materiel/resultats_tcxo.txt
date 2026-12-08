@@ -1,0 +1,36 @@
+durée analysée : 18 s par voie, blocs de 10 ms
+
+=== CH1 : F_LO 1568.400000 MHz, filtre 16.4 MHz ; raies candidates :
+   TCXO 65 x : attendue +8.400000 MHz, trouvée +8.400000 MHz, SNR  36.7 dB
+   TCXO 66 x : attendue +8.400000 MHz, trouvée +8.400000 MHz, SNR  36.7 dB
+   FX2 65 x : attendue +7.883250 MHz, trouvée +7.879129 MHz, SNR  32.4 dB
+   FX2 65.5 x : attendue -4.120725 MHz, trouvée -4.120117 MHz, SNR  13.0 dB
+
+=== CH2 : F_LO 1218.000000 MHz, filtre 23.4 MHz ; raies candidates :
+   TCXO 51 x : attendue -6.000000 MHz, trouvée -6.000000 MHz, SNR  48.1 dB
+   FX2 50.5 x : attendue +5.598525 MHz, trouvée +5.597039 MHz, SNR  23.6 dB
+   FX2 51 x : attendue -6.405450 MHz, trouvée -6.406950 MHz, SNR  29.4 dB
+
+=== Résultats
+CH1 TCXO 65 x (RF 1560.000 MHz), SNR 36.7 dB :
+   fréquence instantanée (10 ms) : écart-type 2.38 Hz ; phase résiduelle 6.1° rms
+   amplitude : minimum 51 % de la médiane ; blocs < 50 % : 0 / 1800
+   ÉCART À LA FRÉQUENCE EXACTE : +0.003 Hz (0 attendu : LO verrouillé sur le TCXO)
+   ADEV : 0.01s:1.9e-09  0.02s:1.0e-09  0.05s:3.7e-10  0.1s:1.7e-10  0.2s:8.7e-11  0.5s:3.0e-11  1s:1.9e-11  2s:1.0e-11  5s:3.7e-12
+CH1 FX2 65 x (RF 1560.517 MHz), SNR 32.4 dB :
+   fréquence instantanée (10 ms) : écart-type 8.68 Hz ; phase résiduelle 6.9° rms
+   amplitude : minimum 48 % de la médiane ; blocs < 50 % : 1 / 1800
+   y = f_FX2/f_TCXO - 1 = +333.901 ppm ; dérive +1.03 ppb/s
+   ADEV : 0.01s:2.2e-09  0.02s:1.0e-09  0.05s:4.3e-10  0.1s:2.4e-10  0.2s:1.9e-10  0.5s:3.6e-10  1s:7.2e-10  2s:1.5e-09  5s:3.7e-09
+CH2 TCXO 51 x (RF 1224.000 MHz), SNR 48.1 dB :
+   fréquence instantanée (10 ms) : écart-type 0.84 Hz ; phase résiduelle 2.2° rms
+   amplitude : minimum 44 % de la médiane ; blocs < 50 % : 2 / 1800
+   ÉCART À LA FRÉQUENCE EXACTE : +0.005 Hz (0 attendu : LO verrouillé sur le TCXO)
+   ADEV : 0.01s:8.4e-10  0.02s:4.2e-10  0.05s:1.6e-10  0.1s:9.2e-11  0.2s:4.5e-11  0.5s:1.8e-11  1s:1.0e-11  2s:7.3e-12  5s:4.5e-12
+CH2 FX2 51 x (RF 1224.405 MHz), SNR 29.4 dB :
+   fréquence instantanée (10 ms) : écart-type 162.33 Hz ; phase résiduelle 7.4° rms
+   amplitude : minimum 47 % de la médiane ; blocs < 50 % : 1 / 1800
+   y = f_FX2/f_TCXO - 1 = +332.250 ppm ; dérive -25.70 ppb/s
+   ADEV : 0.01s:1.9e-09  0.02s:8.2e-10  0.05s:1.0e-09  0.1s:1.9e-09  0.2s:3.8e-09  0.5s:9.5e-09  1s:1.9e-08  2s:3.8e-08  5s:9.5e-08
+
+FX2 vu par CH1 et CH2 : écart de y +1650.99 ppb, corrélation des variations (100 ms) -0.998

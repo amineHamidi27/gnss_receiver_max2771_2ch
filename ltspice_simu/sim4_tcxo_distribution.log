@@ -1,0 +1,85 @@
+Circuit: * Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim4_tcxo_distribution.asc
+
+.OP point found by inspection.
+.step case=1
+.step case=2
+.step case=3
+.step case=4
+.step case=5
+.step case=6
+.step case=7
+.step case=8
+.step case=9
+.step case=10
+
+
+Measurement: v1pp
+  step	PP(v(xtal1))	FROM	TO
+     1	0.79186	1.5e-006	2e-006
+     2	0.397901	1.5e-006	2e-006
+     3	0.788415	1.5e-006	2e-006
+     4	0.325859	1.5e-006	2e-006
+     5	0.784075	1.5e-006	2e-006
+     6	0.264828	1.5e-006	2e-006
+     7	0.780698	1.5e-006	2e-006
+     8	0.230858	1.5e-006	2e-006
+     9	0.761493	1.5e-006	2e-006
+    10	0.745809	1.5e-006	2e-006
+
+Measurement: v2pp
+  step	PP(v(xtal2))	FROM	TO
+     1	0.79186	1.5e-006	2e-006
+     2	0.397901	1.5e-006	2e-006
+     3	0.788415	1.5e-006	2e-006
+     4	0.325859	1.5e-006	2e-006
+     5	0.784075	1.5e-006	2e-006
+     6	0.264828	1.5e-006	2e-006
+     7	0.780698	1.5e-006	2e-006
+     8	0.230858	1.5e-006	2e-006
+     9	0.761493	1.5e-006	2e-006
+    10	0.745809	1.5e-006	2e-006
+
+Measurement: vjpp
+  step	PP(v(pllclk))	FROM	TO
+     1	0.792084	1.5e-006	2e-006
+     2	0.398007	1.5e-006	2e-006
+     3	0.788651	1.5e-006	2e-006
+     4	0.325946	1.5e-006	2e-006
+     5	0.784323	1.5e-006	2e-006
+     6	0.2649	1.5e-006	2e-006
+     7	0.780956	1.5e-006	2e-006
+     8	0.230921	1.5e-006	2e-006
+     9	0.761954	1.5e-006	2e-006
+    10	0.746336	1.5e-006	2e-006
+
+Measurement: v1rms
+  step	RMS(v(xtal1))	FROM	TO
+     1	0.323764	1.5e-006	2e-006
+     2	0.162868	1.5e-006	2e-006
+     3	0.321842	1.5e-006	2e-006
+     4	0.133361	1.5e-006	2e-006
+     5	0.319176	1.5e-006	2e-006
+     6	0.108368	1.5e-006	2e-006
+     7	0.316925	1.5e-006	2e-006
+     8	0.0944593	1.5e-006	2e-006
+     9	0.310323	1.5e-006	2e-006
+    10	0.302535	1.5e-006	2e-006
+
+
+Date: Mon Oct 26 10:54:33 2026
+Total elapsed time: 0.626 seconds.
+
+tnom = 27
+temp = 27
+method = modified trap
+totiter = 40034
+traniter = 40034
+tranpoints = 20018
+accept = 20018
+rejected = 0
+matrix size = 6
+fillins = 0
+solver = Normal
+Matrix Compiler1: 218 bytes object code size  0.5/0.1/[0.1]
+Matrix Compiler2: off  [0.1]/0.2/0.1
+

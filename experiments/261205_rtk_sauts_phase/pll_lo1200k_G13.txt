@@ -1,0 +1,1 @@
+FI -180000 Hz ; G13: Doppler +585.0 Hz (signe +1), code 5634 éch ; |P| moyen 3950, erreur PLL 10.1° rms

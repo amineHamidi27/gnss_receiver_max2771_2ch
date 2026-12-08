@@ -1,0 +1,32 @@
+* Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim1b_bias_dc.asc
+V5a vusb1 0 {vbus}
+RFB1 vusb1 vbch1 0.2
+RL4 vbch1 antch1 1.6
+I1 antch1 0 0
+V5b vusb2 0 {vbus}
+RFB2 vusb2 vbch2 0.2
+RL2 vbch2 antch2 1.6
+B2 antch2 0 I=I(I1)
+* Sim 1b : bias-tee d'antenne, analyse DC. +5V (VBUS USB 4.75/5.00/5.25 V) -> ferrite FB -> self de choc 68 nH -> centre du SMA
+* Resistances DC (hypotheses, composants 0603/0402 generiques) : ferrite 0.2 ohm (0.1-0.3), self 68 nH 0402 1.6 ohm (1.2-2 ohm typ.). Charge = courant de l'antenne active.
+* Le condensateur de blocage C1/C3 (470 pF) isole le LNA du MAX2771 : aucun courant DC ne va dans U1/U2. Les 3 condensateurs de decouplage sont ouverts en DC.
+* CH1 : +5V -> FB1 -> L4 -> antenne ch1
+* charge antenne
+* CH2 : +5V -> FB2 -> L2 -> antenne ch2
+* charge antenne
+.step param vbus list 4.75 5 5.25
+.dc I1 0 0.1 0.001
+.meas DC vant1_0mA FIND V(antch1) AT 0
+.meas DC vant2_0mA FIND V(antch2) AT 0
+.meas DC vant1_10mA FIND V(antch1) AT 0.01
+.meas DC vant2_10mA FIND V(antch2) AT 0.01
+.meas DC vant1_20mA FIND V(antch1) AT 0.02
+.meas DC vant2_20mA FIND V(antch2) AT 0.02
+.meas DC vant1_50mA FIND V(antch1) AT 0.05
+.meas DC vant2_50mA FIND V(antch2) AT 0.05
+.meas DC drop1_20mA FIND V(vusb1)-V(antch1) AT 0.02
+.meas DC drop2_20mA FIND V(vusb2)-V(antch2) AT 0.02
+.meas DC pL4_20mA FIND (V(vbch1)-V(antch1))*I(I1) AT 0.02
+.meas DC pFB_20mA FIND (V(vusb1)-V(vbch1))*I(I1) AT 0.02
+.backanno
+.end

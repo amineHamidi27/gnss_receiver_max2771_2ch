@@ -1,0 +1,108 @@
+
+=== G3  (pocket_board_L1_G3_24MHz.conf)
+  CH1  F_LO = 1575.420000 MHz, F_S = 24 MHz, 4 raie(s) > 6 dB
+     +2.899196 MHz  + 21.6 dB  pas une harmonique de 24 MHz  [RF 1572.5208 MHz]
+     -8.580000 MHz  + 16.9 dB  n=66 x 24 MHz à -0.00 Hz -> horloge du LO (TCXO1)  [RF 1584.0000 MHz]
+     -9.104780 MHz  + 13.0 dB  pas une harmonique de 24 MHz  [RF 1584.5248 MHz]
+     -4.529982 MHz  +  8.2 dB  pas une harmonique de 24 MHz  [RF 1579.9500 MHz]
+  CH2  F_LO = 1202.025009 MHz, F_S = 24 MHz, 13 raie(s) > 6 dB
+     +2.025009 MHz  + 44.6 dB  n=50 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1200.0000 MHz] | image 15.7 dB plus bas
+     -2.025009 MHz  + 29.0 dB  pas une harmonique de 24 MHz  [RF 1204.0500 MHz] | (image d'une raie plus forte)
+     -6.000000 MHz  + 23.4 dB  pas une harmonique de 24 MHz  [RF 1208.0250 MHz] | image 9.7 dB plus bas
+     +8.025009 MHz  + 18.9 dB  pas une harmonique de 24 MHz  [RF 1194.0000 MHz] | image 12.0 dB plus bas
+     +4.050018 MHz  + 17.8 dB  pas une harmonique de 24 MHz  [RF 1197.9750 MHz] | image 2.9 dB plus bas
+     -4.050018 MHz  + 14.9 dB  pas une harmonique de 24 MHz  [RF 1206.0750 MHz] | (image d'une raie plus forte)
+     +6.000000 MHz  + 13.7 dB  pas une harmonique de 24 MHz  [RF 1196.0250 MHz] | (image d'une raie plus forte)
+     +1.627448 MHz  + 12.5 dB  pas une harmonique de 24 MHz  [RF 1200.3976 MHz] | image 3.2 dB plus bas
+     +6.075027 MHz  + 12.3 dB  pas une harmonique de 24 MHz  [RF 1195.9500 MHz]
+     -3.974991 MHz  + 10.8 dB  pas une harmonique de 24 MHz  [RF 1206.0000 MHz]
+     -9.974991 MHz  +  9.4 dB  pas une harmonique de 24 MHz  [RF 1212.0000 MHz]
+     -1.627447 MHz  +  9.3 dB  pas une harmonique de 24 MHz  [RF 1203.6525 MHz] | (image d'une raie plus forte)
+
+=== G1G3  (pocket_G1G3_24MHz.conf)
+  CH1  F_LO = 1602.000000 MHz, F_S = 24 MHz, 8 raie(s) > 6 dB
+     -6.000000 MHz  + 32.7 dB  n=67 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1608.0000 MHz] | image 18.6 dB plus bas
+     -6.532641 MHz  + 26.9 dB  pas une harmonique de 24 MHz  [RF 1608.5326 MHz]
+     -2.100037 MHz  + 18.3 dB  pas une harmonique de 24 MHz  [RF 1604.1000 MHz] | image 5.8 dB plus bas
+     +6.000000 MHz  + 14.0 dB  pas une harmonique de 24 MHz  [RF 1596.0000 MHz] | (image d'une raie plus forte)
+     +5.471335 MHz  + 13.7 dB  pas une harmonique de 24 MHz  [RF 1596.5287 MHz]
+     +2.100037 MHz  + 12.6 dB  pas une harmonique de 24 MHz  [RF 1599.9000 MHz] | (image d'une raie plus forte)
+     -1.949982 MHz  + 12.1 dB  pas une harmonique de 24 MHz  [RF 1603.9500 MHz]
+     -6.524691 MHz  +  6.6 dB  pas une harmonique de 24 MHz  [RF 1608.5247 MHz]
+  CH2  F_LO = 1202.025009 MHz, F_S = 24 MHz, 13 raie(s) > 6 dB
+     +2.025009 MHz  + 44.7 dB  n=50 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1200.0000 MHz] | image 15.6 dB plus bas
+     -2.025009 MHz  + 29.1 dB  pas une harmonique de 24 MHz  [RF 1204.0500 MHz] | (image d'une raie plus forte)
+     -6.000000 MHz  + 23.4 dB  pas une harmonique de 24 MHz  [RF 1208.0250 MHz] | image 10.0 dB plus bas
+     +8.025009 MHz  + 18.8 dB  pas une harmonique de 24 MHz  [RF 1194.0000 MHz] | image 12.1 dB plus bas
+     +4.050018 MHz  + 17.8 dB  pas une harmonique de 24 MHz  [RF 1197.9750 MHz] | image 3.1 dB plus bas
+     -4.050018 MHz  + 14.7 dB  pas une harmonique de 24 MHz  [RF 1206.0750 MHz] | (image d'une raie plus forte)
+     +6.000000 MHz  + 13.5 dB  pas une harmonique de 24 MHz  [RF 1196.0250 MHz] | (image d'une raie plus forte)
+     +6.075027 MHz  + 12.4 dB  pas une harmonique de 24 MHz  [RF 1195.9500 MHz]
+     +1.627516 MHz  + 12.2 dB  pas une harmonique de 24 MHz  [RF 1200.3975 MHz] | image 3.2 dB plus bas
+     -3.974991 MHz  + 10.9 dB  pas une harmonique de 24 MHz  [RF 1206.0000 MHz]
+     -9.974991 MHz  +  9.7 dB  pas une harmonique de 24 MHz  [RF 1212.0000 MHz]
+     -1.627517 MHz  +  9.1 dB  pas une harmonique de 24 MHz  [RF 1203.6525 MHz] | (image d'une raie plus forte)
+
+=== L1L5  (pocket_board_L1L5_24MHz.conf)
+  CH1  F_LO = 1575.420000 MHz, F_S = 24 MHz, 3 raie(s) > 6 dB
+     +2.899354 MHz  + 21.8 dB  pas une harmonique de 24 MHz  [RF 1572.5206 MHz]
+     -8.580000 MHz  + 16.7 dB  n=66 x 24 MHz à -0.00 Hz -> horloge du LO (TCXO1)  [RF 1584.0000 MHz]
+     -9.104620 MHz  + 12.3 dB  pas une harmonique de 24 MHz  [RF 1584.5246 MHz]
+  CH2  F_LO = 1176.450000 MHz, F_S = 24 MHz, 6 raie(s) > 6 dB
+     +0.450000 MHz  + 38.0 dB  n=49 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1176.0000 MHz] | image 10.7 dB plus bas
+     -0.450000 MHz  + 27.4 dB  pas une harmonique de 24 MHz  [RF 1176.9000 MHz] | (image d'une raie plus forte)
+     -5.550000 MHz  + 13.5 dB  pas une harmonique de 24 MHz  [RF 1182.0000 MHz]
+     +6.450000 MHz  +  9.6 dB  pas une harmonique de 24 MHz  [RF 1170.0000 MHz]
+     +1.350000 MHz  +  7.2 dB  pas une harmonique de 24 MHz  [RF 1175.1000 MHz]
+     +0.060510 MHz  +  7.2 dB  pas une harmonique de 24 MHz  [RF 1176.3895 MHz]
+
+=== L1L2  (pocket_board_L1L2_24MHz.conf)
+  CH1  F_LO = 1575.420000 MHz, F_S = 24 MHz, 6 raie(s) > 6 dB
+     +2.899401 MHz  + 21.5 dB  pas une harmonique de 24 MHz  [RF 1572.5206 MHz]
+     -8.580000 MHz  + 17.0 dB  n=66 x 24 MHz à -0.00 Hz -> horloge du LO (TCXO1)  [RF 1584.0000 MHz]
+     -1.380000 MHz  + 12.2 dB  pas une harmonique de 24 MHz  [RF 1576.8000 MHz]
+     -9.104573 MHz  + 11.7 dB  pas une harmonique de 24 MHz  [RF 1584.5246 MHz]
+     -4.980000 MHz  +  9.1 dB  pas une harmonique de 24 MHz  [RF 1580.4000 MHz]
+     -2.580000 MHz  +  6.5 dB  pas une harmonique de 24 MHz  [RF 1578.0000 MHz]
+  CH2  F_LO = 1227.600000 MHz, F_S = 24 MHz, 18 raie(s) > 6 dB
+     +3.600000 MHz  + 46.2 dB  n=51 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1224.0000 MHz] | image 13.5 dB plus bas
+     -3.600000 MHz  + 32.7 dB  pas une harmonique de 24 MHz  [RF 1231.2000 MHz] | (image d'une raie plus forte)
+     +7.200000 MHz  + 24.1 dB  pas une harmonique de 24 MHz  [RF 1220.4000 MHz] | image 2.0 dB plus bas
+     -7.200000 MHz  + 22.1 dB  pas une harmonique de 24 MHz  [RF 1234.8000 MHz] | (image d'une raie plus forte)
+    -10.800000 MHz  + 21.3 dB  pas une harmonique de 24 MHz  [RF 1238.4000 MHz] | image 2.6 dB plus bas
+     -2.400000 MHz  + 20.3 dB  pas une harmonique de 24 MHz  [RF 1230.0000 MHz] | image 8.6 dB plus bas
+    +10.800000 MHz  + 18.6 dB  pas une harmonique de 24 MHz  [RF 1216.8000 MHz] | (image d'une raie plus forte)
+     -1.200000 MHz  + 12.4 dB  pas une harmonique de 24 MHz  [RF 1228.8000 MHz] | image 1.7 dB plus bas
+     +2.400000 MHz  + 11.7 dB  pas une harmonique de 24 MHz  [RF 1225.2000 MHz] | (image d'une raie plus forte)
+     +6.000000 MHz  + 11.6 dB  pas une harmonique de 24 MHz  [RF 1221.6000 MHz] | image 5.1 dB plus bas
+     +3.660000 MHz  + 10.8 dB  pas une harmonique de 24 MHz  [RF 1223.9400 MHz]
+     +1.200000 MHz  + 10.7 dB  pas une harmonique de 24 MHz  [RF 1226.4000 MHz] | (image d'une raie plus forte)
+
+=== E5bL2  (pocket_board_E5bL2_24MHz.conf)
+  CH1  F_LO = 1575.420000 MHz, F_S = 24 MHz, 4 raie(s) > 6 dB
+     +2.899455 MHz  + 20.7 dB  pas une harmonique de 24 MHz  [RF 1572.5205 MHz]
+     -8.580000 MHz  + 16.6 dB  n=66 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1584.0000 MHz]
+     +3.420000 MHz  + 15.6 dB  pas une harmonique de 24 MHz  [RF 1572.0000 MHz]
+     -9.104520 MHz  + 11.9 dB  pas une harmonique de 24 MHz  [RF 1584.5245 MHz]
+  CH2  F_LO = 1218.000000 MHz, F_S = 24 MHz, 8 raie(s) > 6 dB
+     -6.000000 MHz  + 48.0 dB  n=51 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1224.0000 MHz] | image 17.3 dB plus bas
+     +6.000000 MHz  + 30.7 dB  pas une harmonique de 24 MHz  [RF 1212.0000 MHz] | (image d'une raie plus forte)
+     -6.060000 MHz  + 14.5 dB  pas une harmonique de 24 MHz  [RF 1224.0600 MHz]
+     -5.940000 MHz  + 13.5 dB  pas une harmonique de 24 MHz  [RF 1223.9400 MHz]
+     -6.405308 MHz  + 10.4 dB  pas une harmonique de 24 MHz  [RF 1224.4053 MHz]
+     -6.120000 MHz  +  8.4 dB  pas une harmonique de 24 MHz  [RF 1224.1200 MHz]
+     -5.880000 MHz  +  8.3 dB  pas une harmonique de 24 MHz  [RF 1223.8800 MHz]
+     -3.540000 MHz  +  8.1 dB  pas une harmonique de 24 MHz  [RF 1221.5400 MHz]
+
+=== E5b  (pocket_board_L1_E5b_24MHz.conf)
+  CH1  F_LO = 1575.420000 MHz, F_S = 24 MHz, 3 raie(s) > 6 dB
+     +2.899498 MHz  + 20.9 dB  pas une harmonique de 24 MHz  [RF 1572.5205 MHz]
+     -9.104475 MHz  + 12.3 dB  pas une harmonique de 24 MHz  [RF 1584.5245 MHz]
+     -8.580000 MHz  + 11.5 dB  n=66 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1584.0000 MHz]
+  CH2  F_LO = 1207.140000 MHz, F_S = 24 MHz, 6 raie(s) > 6 dB
+     +7.140000 MHz  + 32.7 dB  n=50 x 24 MHz à +0.00 Hz -> horloge du LO (TCXO1)  [RF 1200.0000 MHz] | image 15.6 dB plus bas
+     -7.140000 MHz  + 17.2 dB  pas une harmonique de 24 MHz  [RF 1214.2800 MHz] | (image d'une raie plus forte)
+     +1.140000 MHz  + 14.0 dB  pas une harmonique de 24 MHz  [RF 1206.0000 MHz]
+     +6.742670 MHz  + 13.1 dB  pas une harmonique de 24 MHz  [RF 1200.3973 MHz] | image 4.1 dB plus bas
+     -6.742670 MHz  +  8.9 dB  pas une harmonique de 24 MHz  [RF 1213.8827 MHz] | (image d'une raie plus forte)
+     -4.860000 MHz  +  7.7 dB  pas une harmonique de 24 MHz  [RF 1212.0000 MHz]

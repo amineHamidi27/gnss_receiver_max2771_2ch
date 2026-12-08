@@ -1,0 +1,53 @@
+== 1. C/N0 moyen (dB-Hz) et poursuite de la phase
+sat      A     B  base   B-A |  epA  epB slipA slipB
+E02   43.1  43.5  44.8   0.5 |  436  436     1     1
+E03   46.1  47.3  46.9   1.2 |  436  436     1     1
+E08   44.2  41.7  45.0  -2.5 |  368  368     2     2
+E25   32.7  33.0  48.1   0.3 |  180  214     1     1
+E32   44.3  44.3  47.5   0.0 |  406  406     1     1
+G12   32.2  34.0  50.0   1.8 |   89  122     3     1
+G24    nan  33.8  46.3   nan |    0   79     0     1
+G25   45.8  46.0  48.0   0.3 |  445  457     2     1
+G28   38.5  42.2  37.6   3.7 |  457  457     1     1
+G29   46.0  47.2  40.0   1.2 |  457  457     1     1
+G32   44.3  44.2  47.1  -0.1 |  457  457     1     1
+B - A : moyenne +0.64 dB, écart-type 1.50 dB (10 satellites)
+A - base ENSMM : moyenne -3.80 dB (10 satellites)
+
+== 2. Différences simples de phase A - B (même horloge)
+E02:  436 époques, résidu (DD, tendance retirée) écart-type   2.7 mm
+E03:  436 époques, résidu (DD, tendance retirée) écart-type   2.2 mm
+E08:  286 époques, résidu (DD, tendance retirée) écart-type   2.2 mm
+E25:  149 époques, résidu (DD, tendance retirée) écart-type   5.5 mm
+E32:  406 époques, résidu (DD, tendance retirée) écart-type   2.0 mm
+G25:  318 époques, résidu (DD, tendance retirée) écart-type   1.7 mm
+G28:  457 époques, résidu (DD, tendance retirée) écart-type   5.2 mm
+G29:  457 époques, résidu (DD, tendance retirée) écart-type   1.8 mm
+G32:  457 époques, résidu (DD, tendance retirée) écart-type   2.6 mm
+Bruit de phase double différence A-B (tous satellites) : 3.0 mm
+Composante commune (dérive LO CH1-CH2) : excursion 0.05 cycles, pas à pas écart-type 0.008 cycles
+
+== 3. TCXO
+Dérive de l'horloge : -103.7 ppb en moyenne (-163 Hz à L1), fluctuation seconde à seconde écart-type 17.0 ppb (26.9 Hz à L1)
+
+== 4. RTK (L1, GPS + Galileo, statique, fix-and-hold, ratio 3)
+A_ensmm  fwd: 406 époques, fix   9.1 %, premier fix après 0 s
+A_ensmm  bwd: 406 époques, fix   3.9 %, 
+A_ensmm  cmb: 406 époques, fix  11.3 %, 
+   écart fwd-bwd : E   +2.9 N   +2.9 U   -9.3 cm
+   écart fwd-cmb : E   +2.4 N   +0.8 U   -5.0 cm
+   écart bwd-cmb : E   -0.6 N   -2.1 U   +4.2 cm
+B_ensmm  fwd: 421 époques, fix   9.3 %, premier fix après 6 s
+B_ensmm  bwd: 421 époques, fix  76.7 %, 
+B_ensmm  cmb: 421 époques, fix  76.7 %, 
+   écart fwd-bwd : E -249.9 N  +68.5 U  +49.5 cm
+   écart fwd-cmb : E -213.1 N  +89.0 U  +24.9 cm
+   écart bwd-cmb : E  +36.8 N  +20.5 U  -24.7 cm
+AB       fwd: 421 époques, fix  15.2 %, premier fix après 0 s
+AB       bwd: 421 époques, fix  21.6 %, 
+AB       cmb: 421 époques, fix  32.3 %, 
+   écart fwd-bwd : E -1586.4 N -396.1 U +2477.9 cm
+   écart fwd-cmb : E -1216.1 N -283.4 U +1913.7 cm
+   écart bwd-cmb : E +370.3 N +112.8 U -564.2 cm
+B - A par ENSMM (combiné) : E -94.8 N -41.3 U +106.9 cm, horizontal 103.4 cm
+Ligne de base A -> B directe (combiné) : E -778.3 N -72.5 U +958.9 cm, longueur 1237.2 cm, dispersion [1109.63  167.35 1827.07] cm

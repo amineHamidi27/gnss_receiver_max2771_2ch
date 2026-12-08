@@ -317,8 +317,83 @@ JNIEXPORT jdoubleArray JNICALL JNI_FN(nativeGetRfInfo)(JNIEnv *env, jclass cls)
     return arr;
 }
 
-// Locked channels, one per line, tab separated:
+// ---- display-only dual-frequency ionosphere estimate -----------------------------------
+// Called once per PVT epoch from sdr_pvt_epoch_hook() (rtk_engine.c), with pvt->mtx held; read
+// by nativeGetChannels under the same mutex. It only reads obs/nav: no effect on any solution.
+// Per satellite: I1 = (P2 - P1) / (gamma - 1), gamma = (f1/f2)^2 (RTKLIB sat2freq() of the code
+// in slot 0 and slot 1). Averaged over ~120 s (cumulative mean until 120 s, then exponential,
+// tau = 120 s, time-weighted). Reset when the satellite is missing for > 10 s or when the L1 or
+// L2 lock restarts (LLI bit 0 of slot 0 or 1). Reported only after >= 30 s of data.
+#define ION_TAU     120.0
+#define ION_MIN_S   30.0
+#define ION_GAP_S   10.0
+#define ION_MAX_M   100.0   // single-epoch |I1| above this is a gross error (ms ambiguity): ignored
+typedef struct { gtime_t t, t0; double mean, span; int on; } ion_t;   // span: averaging window (s)
+static ion_t g_ion[MAXSAT];
+
+void elise_iono_epoch(const obs_t *obs, const nav_t *nav)
+{
+    for (int i = 0; i < obs->n; i++) {
+        const obsd_t *d = obs->data + i;
+        if (d->sat <= 0 || d->sat > MAXSAT || d->P[0] <= 0.0 || d->P[1] <= 0.0) continue;
+        ion_t *g = g_ion + d->sat - 1;
+        double dt = g->on ? timediff(d->time, g->t) : 0.0;
+        if (g->on && dt == 0.0) continue;                // already sampled this epoch
+        if (g->on && (dt < 0.0 || dt > ION_GAP_S)) g->on = 0;   // satellite was missing
+        if ((d->LLI[0] | d->LLI[1]) & 1) { g->on = 0; continue; } // L1 or L2 lock restart
+        double f1 = sat2freq(d->sat, d->code[0], nav), f2 = sat2freq(d->sat, d->code[1], nav);
+        if (f1 <= 0.0 || f2 <= 0.0) continue;
+        double gam = (f1 / f2) * (f1 / f2);
+        if (fabs(gam - 1.0) < 0.1) continue;             // same band: no ionosphere information
+        double x = (d->P[1] - d->P[0]) / (gam - 1.0);
+        if (!isfinite(x) || fabs(x) > ION_MAX_M) continue;
+        if (!g->on) { g->on = 1; g->mean = x; g->span = 0.0; g->t0 = d->time; }
+        else {
+            // window grows with the data (plain mean) up to tau, then it is exponential
+            g->span = fmin(g->span + dt, ION_TAU);
+            g->mean += (x - g->mean) * fmin(1.0, dt / (g->span + dt));
+        }
+        g->t = d->time;
+    }
+}
+
+// L1 ionospheric delay (m) of a satellite, NaN if not available. pvt->mtx held.
+static double iono_get(int sat, gtime_t now)
+{
+    const ion_t *g = g_ion + sat - 1;
+    if (!g->on || timediff(g->t, g->t0) < ION_MIN_S || fabs(timediff(now, g->t)) > ION_GAP_S) return NAN;
+    return g->mean;
+}
+
+// 1 if the PVT nav data holds a broadcast ephemeris of the satellite valid at time t
+// (same windows as RTKLIB seleph(): GPS/QZS 2 h, GAL 4 h, BDS 6 h, GLO 30 min). pvt->mtx held.
+static int eph_valid(const nav_t *nav, int sat, gtime_t t)
+{
+    int prn, sys = satsys(sat, &prn);
+    if (!nav || !sys || t.time == 0) return 0;
+    if (sys == SYS_GLO) {
+        if (!nav->geph || prn < 1 || prn > MAXPRNGLO) return 0;
+        const geph_t *e = nav->geph + prn - 1;
+        return e->sat == sat && fabs(timediff(e->toe, t)) <= 1800.0;
+    }
+    double tmax = sys == SYS_GAL ? 14400.0 : sys == SYS_CMP ? 21600.0 : 7200.0;
+    if (!nav->eph) return 0;
+    for (int k = 0; k < 4; k++) {
+        const eph_t *e = nav->eph + sat - 1 + MAXSAT * k;
+        if (e->sat == sat && fabs(timediff(e->toe, t)) <= tmax) return 1;
+    }
+    return 0;
+}
+
+// Locked channels, one per line, tab separated (11 original fields, then 9 appended ones):
 //   sat sig prn rfch cn0 doppler lock_s tow_valid el_deg az_deg used
+//   pli ssync fsync rev nav_ok nav_err tow_s eph iono_m
+// pli: carrier lock indicator cos(2*phi), -1..1 (1 = locked); ssync/fsync: 1 if bit(symbol)/frame
+// sync; rev: code polarity; nav_ok/nav_err: decoded nav data counts; tow_s: TOW in s or NaN;
+// eph: 1 if a valid broadcast ephemeris is held; iono_m: ~120 s mean L1 ionospheric delay (m)
+// or NaN. Example:
+//   G05\tL1CA\t5\t1\t43.2\t-1234.5\t85.0\t1\t52.3\t140.1\t1\t0.97\t1\t1\t0\t17\t0\t345612.000\t1\t4.3
+//   E11\tE1B\t11\t1\t38.0\t812.0\t12.0\t0\t-1.0\t0.0\t0\t0.41\t0\t0\t0\t0\t0\tNaN\t0\tNaN
 JNIEXPORT jstring JNICALL JNI_FN(nativeGetChannels)(JNIEnv *env, jclass cls)
 {
     size_t size = 1 << 18, len = 0;
@@ -328,23 +403,36 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeGetChannels)(JNIEnv *env, jclass cls)
     pthread_mutex_lock(&g_mtx);
     if (g_rcv && g_rcv->state) {
         sdr_pvt_t *pvt = g_rcv->pvt;
-        for (int i = 0; i < g_rcv->nch && len + 256 < size; i++) {
+        for (int i = 0; i < g_rcv->nch && len + 384 < size; i++) {
             sdr_ch_t *ch = g_rcv->th[i]->ch;
             if (ch->state != SDR_STATE_LOCK) continue;
-            double el = -1.0, az = 0.0;
-            int used = 0, sat = satid2no(ch->sat);
+            double el = -1.0, az = 0.0, iono = NAN;
+            int used = 0, eph = 0, sat = satid2no(ch->sat);
             if (sat > 0 && pvt) {
                 sdr_mutex_lock(&pvt->mtx);
                 el = pvt->ssat[sat-1].azel[1] * R2D;
                 az = pvt->ssat[sat-1].azel[0] * R2D;
                 used = pvt->ssat[sat-1].vs;
+                eph = eph_valid(pvt->nav, sat, pvt->time);
+                iono = iono_get(sat, pvt->time);
                 sdr_mutex_unlock(&pvt->mtx);
                 if (az < 0.0) az += 360.0;
             }
+            sdr_nav_t *nv = ch->nav;
+            double pli = ch->pli;
+            if (!isfinite(pli)) pli = 0.0;
+            char tows[32], ions[32];
+            if (ch->tow_v > 0 && ch->tow >= 0) snprintf(tows, sizeof(tows), "%.3f", ch->tow * 1e-3);
+            else strcpy(tows, "NaN");
+            if (isfinite(iono)) snprintf(ions, sizeof(ions), "%.2f", iono);
+            else strcpy(ions, "NaN");
             len += snprintf(buff + len, size - len,
-                "%s\t%s\t%d\t%d\t%.1f\t%.1f\t%.1f\t%d\t%.1f\t%.1f\t%d\n",
+                "%s\t%s\t%d\t%d\t%.1f\t%.1f\t%.1f\t%d\t%.1f\t%.1f\t%d"
+                "\t%.2f\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%s\n",
                 *ch->sat ? ch->sat : "???", ch->sig, ch->prn, ch->rf_ch + 1,
-                ch->cn0, ch->fd, ch->lock * ch->T, ch->tow_v, el, az, used);
+                ch->cn0, ch->fd, ch->lock * ch->T, ch->tow_v, el, az, used,
+                pli, nv ? nv->ssync > 0 : 0, nv ? nv->fsync > 0 : 0, nv ? nv->rev : 0,
+                nv ? nv->count[0] : 0, nv ? nv->count[1] : 0, tows, eph, ions);
         }
     }
     pthread_mutex_unlock(&g_mtx);

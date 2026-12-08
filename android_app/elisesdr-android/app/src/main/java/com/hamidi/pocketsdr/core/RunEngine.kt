@@ -40,6 +40,13 @@ import kotlin.math.sqrt
  * counted only once the smoothed position has moved more than [STEP_M].
  * The smoothed positions always give the drawn path. Fixes implying an impossible speed are
  * rejected. Times are GNSS times in seconds (not affected by how often the app polls).
+ *
+ * RTK positions (quality FIX or FLOAT) are centimetre / decimetre level: no smoothing, no Doppler.
+ * Every RTK position is a path point candidate; a step is counted once the position has moved more
+ * than [RTK_STEP_FIX] (FIX) or [RTK_STEP_FLOAT] (FLOAT) from the last counted point, so that the
+ * noise of a standing antenna does not add distance (2026-12-05, 25 min static FIX/FLOAT: 0.5 m),
+ * and a 60 m circle is drawn as a circle instead of 7 m chords. Speed = counted distance over
+ * [SPEED_WINDOW_S]. When the solution falls back to SINGLE, the Doppler logic above takes over.
  */
 class RunTracker {
     /** Counted points (smoothed): the drawn path. */
@@ -62,9 +69,15 @@ class RunTracker {
     private val dop = ArrayDeque<DoubleArray>()              // t, lat, lon, vE, vN of the current leg
     private var moving = false
     private var dopSpeed = 0.0
+    private var lastMovT = Double.NEGATIVE_INFINITY          // time of the last fix counted as moving
 
-    /** New fix, with the Doppler velocity east / north (m/s) if known. Returns false if rejected as an outlier. */
-    fun feed(tSec: Double, lat: Double, lon: Double, velE: Double? = null, velN: Double? = null): Boolean {
+    private var rtkAnchor: DoubleArray? = null               // lat, lon of the last counted RTK point
+    private var lastRtk = false                              // last fix was RTK FIX / FLOAT
+
+    /** New fix, with the Doppler velocity east / north (m/s) if known and the solution quality
+     *  (RtkQuality code). Returns false if rejected as an outlier. */
+    fun feed(tSec: Double, lat: Double, lon: Double, velE: Double? = null, velN: Double? = null,
+             quality: Int = RtkQuality.SINGLE): Boolean {
         val prev = lastRaw
         if (prev != null) {
             val dt = tSec - prev[0]
@@ -82,6 +95,35 @@ class RunTracker {
         lastRaw = doubleArrayOf(tSec, lat, lon)
         fixes++
         val before = distanceM
+        if (quality == RtkQuality.FIX || quality == RtkQuality.FLOAT) {
+            // RTK: the position itself is precise, count it directly (no smoothing, no Doppler)
+            if (!lastRtk) { window.clear(); dop.clear(); moving = false; dopSpeed = 0.0 }
+            lastRtk = true
+            val step = if (quality == RtkQuality.FIX) RTK_STEP_FIX else RTK_STEP_FLOAT
+            val anc = rtkAnchor
+            if (anc == null || newLeg) {
+                path += lat to lon; rtkAnchor = doubleArrayOf(lat, lon); newLeg = false
+            } else {
+                val d = dist(anc[0], anc[1], lat, lon)
+                if (d > step) {
+                    if (dtLeg <= MAX_GAP_S) distanceM += d   // after a gap: path point, no straight line counted
+                    path += lat to lon; rtkAnchor = doubleArrayOf(lat, lon)
+                }
+            }
+            while (distanceM > before && (splits.size + 1) * 1000.0 <= distanceM) {
+                val km = (splits.size + 1) * 1000.0
+                val f = ((km - before) / (distanceM - before)).coerceIn(0.0, 1.0)
+                splits += activeBefore + f * dtLeg
+            }
+            val a = rtkAnchor!!
+            history.addLast(tSec to distanceM + dist(a[0], a[1], lat, lon))
+            while (history.size > 2 && tSec - history.first().first > SPEED_WINDOW_S) history.removeFirst()
+            return true
+        }
+        if (lastRtk) {
+            // RTK lost: the SINGLE logic restarts from here (no jump counted from the RTK point)
+            lastRtk = false; rtkAnchor = null; newLeg = true; history.clear()
+        }
         val dopp = velE != null && velN != null && velE.isFinite() && velN.isFinite() &&
                    hypot(velE, velN) < MAX_SPEED
         if (dopp) {
@@ -100,8 +142,11 @@ class RunTracker {
                 mov = vm > maxOf(STOP_SPEED, DOP_K * sig / sqrt(DOP_W.toDouble())) &&
                       disp > maxOf(DOP_MIN_DISP, 0.5 * vm * span)
                 if (mov) {
-                    if (dtLeg <= MAX_GAP_S) distanceM += vm * dtLeg
-                    if (!moving) distanceM += vm * (w.last()[0] - w.first()[0])   // the averaging window
+                    // starting to move: the averaging window too, but not the seconds already counted
+                    // before a short stop (each on/off flicker at walking pace counted it again)
+                    if (!moving) distanceM += vm * maxOf(0.0, tSec - maxOf(w.first()[0], lastMovT))
+                    else if (dtLeg <= MAX_GAP_S) distanceM += vm * dtLeg
+                    lastMovT = tSec
                 }
                 dopSpeed = if (mov) vm else 0.0
             }
@@ -141,13 +186,13 @@ class RunTracker {
     /** After a pause: the next leg starts where the runner is, the pause is not counted as a straight line. */
     fun resume() {
         window.clear(); history.clear(); dop.clear(); lastRaw = null; nReject = 0; newLeg = true
-        moving = false; dopSpeed = 0.0
+        moving = false; dopSpeed = 0.0; rtkAnchor = null; lastMovT = Double.NEGATIVE_INFINITY
     }
     private var newLeg = false
 
     /** Current speed (m/s) over the last [SPEED_WINDOW_S] seconds, 0 if not enough data. */
     fun speed(): Double {
-        if (usesDoppler) return dopSpeed
+        if (usesDoppler && !lastRtk) return dopSpeed
         if (history.size < 2) return 0.0
         val (t0, d0) = history.first(); val (t1, d1) = history.last()
         return if (t1 - t0 < 3) 0.0 else (d1 - d0) / (t1 - t0)
@@ -165,6 +210,8 @@ class RunTracker {
         const val DOP_PW = 20               // fixes over which the positions must move
         const val DOP_K = 4.0               // moving above DOP_K x velocity noise / sqrt(DOP_W)
         const val DOP_MIN_DISP = 15.0       // m, minimum position change over DOP_PW fixes
+        const val RTK_STEP_FIX = 0.20       // m, RTK FIX step (static noise ~1 cm)
+        const val RTK_STEP_FLOAT = 0.50     // m, RTK FLOAT step (static noise ~10 cm)
         private const val R_EARTH = 6378137.0
 
         fun dist(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -283,7 +330,7 @@ object RunEngine {
     fun onFix(p: TrackPoint) = synchronized(lock) {
         if (_state.value.status != RunStatus.RUNNING) return
         val t = RunTracker.parseTime(p.time) ?: return
-        if (tracker.feed(t, p.latDeg, p.lonDeg, p.velE, p.velN)) {
+        if (tracker.feed(t, p.latDeg, p.lonDeg, p.velE, p.velN, p.quality)) {
             points += p
             lastFixMs = System.currentTimeMillis()
         }

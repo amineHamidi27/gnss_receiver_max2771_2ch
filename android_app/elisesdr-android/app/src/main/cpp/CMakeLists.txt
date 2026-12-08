@@ -64,6 +64,9 @@ target_compile_definitions(rtk PUBLIC SVR_REUSEADDR TRACE)
 target_compile_definitions(rtk PRIVATE ELISESDR_ISB_CONSTRAINT)
 # single-point positioning: group delay scaled to the frequency of the pseudorange (L2/L5/G2/E5 in the L1 slot)
 target_compile_definitions(rtk PRIVATE ELISESDR_TGD_FREQ)
+# opt-in RTK extensions (rtkext.h, g_rtkext all zero = stock RTKLIB); the app sets minnb (minimum DD
+# ambiguities, default 8) and N2 (C/N0 weighting, default off) through rtk_engine.c
+target_compile_definitions(rtk PRIVATE ELISESDR_RTK_EXT)
 target_compile_options(rtk PRIVATE -std=gnu99 -w)
 
 # ---- PocketFFT --------------------------------------------------------------
@@ -78,9 +81,11 @@ add_library(pocketsdr STATIC
     ${PS}/sdr_cmn.c ${PS}/sdr_func.c ${PS}/sdr_code.c ${PS}/sdr_code_gal.c
     ${PS}/sdr_ch.c ${PS}/sdr_nav.c ${PS}/sdr_pvt.c ${PS}/sdr_rcv.c
     ${PS}/sdr_fec.c ${PS}/sdr_ldpc.c ${PS}/sdr_nb_ldpc.c ${PS}/sdr_usb.c
-    ${PS}/sdr_dev.c ${PS}/sdr_conf.c ${PS}/sdr_sdev.c ${PS}/sdr_array.c)
+    ${PS}/sdr_dev.c ${PS}/sdr_conf.c ${PS}/sdr_sdev.c ${PS}/sdr_array.c
+    # EliseSDR: Hatch smoothing with slope check, static EKF (app/src/main/cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/hatch_smooth.c ${CMAKE_CURRENT_SOURCE_DIR}/ekf_pvt.c)
 target_include_directories(pocketsdr PUBLIC
-    ${PS} ${CMAKE_CURRENT_BINARY_DIR}/include)
+    ${CMAKE_CURRENT_SOURCE_DIR} ${PS} ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_link_libraries(pocketsdr PUBLIC rtk pocketfft usb1)
 target_compile_options(pocketsdr PRIVATE -Wno-unused-parameter -w)
 if(ANDROID)
@@ -104,7 +109,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT ANDROID)
 endif()
 
 # ---- JNI bridge -------------------------------------------------------------
-add_library(pocketsdr_jni SHARED pocketsdr_jni.c rtk_engine.c ifm.c iridium_bursts.c)
+add_library(pocketsdr_jni SHARED pocketsdr_jni.c rtk_engine.c slip_tdcp.c ifm.c iridium_bursts.c)
 target_link_libraries(pocketsdr_jni PRIVATE pocketsdr)
 if(ANDROID)
     find_library(log-lib log)

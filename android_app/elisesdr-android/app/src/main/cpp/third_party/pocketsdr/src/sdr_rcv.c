@@ -1957,6 +1957,9 @@ void sdr_rcv_setopt(const char *opt, double value)
     extern double sdr_max_dop, sdr_thres_cn0_l, sdr_thres_cn0_u, sdr_thres_pli;
     extern int sdr_bump_jump, sdr_lost_th;
     extern double sdr_smooth;
+    extern int sdr_ekf;
+    extern int hatch_slip_check;
+    extern int sdr_rf_fbw[2];
     if      (!strcmp(opt, "epoch"      )) sdr_epoch       = value;
     else if (!strcmp(opt, "lag_epoch"  )) sdr_lag_epoch   = value;
     else if (!strcmp(opt, "el_mask"    )) sdr_el_mask     = value;
@@ -1979,5 +1982,9 @@ void sdr_rcv_setopt(const char *opt, double value)
     else if (!strcmp(opt, "bump_jump"  )) sdr_bump_jump = (int)value;
     else if (!strcmp(opt, "max_acq"    )) sdr_max_acq     = value;
     else if (!strcmp(opt, "smooth"     )) sdr_smooth      = value;   // EliseSDR: Hatch filter (s)
+    else if (!strcmp(opt, "ekf"        )) sdr_ekf         = (int)value; // EliseSDR: static EKF (0/1)
+    else if (!strcmp(opt, "slipchk"    )) hatch_slip_check = (int)value; // EliseSDR: Hatch slope check (0/1)
+    else if (!strcmp(opt, "fbw1"       )) sdr_rf_fbw[0]   = (int)value; // EliseSDR: IF filter of RF CH1 (-1: no delay correction)
+    else if (!strcmp(opt, "fbw2"       )) sdr_rf_fbw[1]   = (int)value; // EliseSDR: IF filter of RF CH2
     else fprintf(stderr, "sdr_rcv_setopt error opt=%s\n", opt);
 }

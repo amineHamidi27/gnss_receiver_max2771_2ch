@@ -101,6 +101,9 @@ data class IridiumState(
     val ppmPoints: Int = 0,
     val ppmSpanS: Double = 0.0,
     val clockOffsetS: Double = Double.NaN,    // system clock - Iridium time (s), incl. propagation
+    val clockOffsetMedianS: Double = Double.NaN,  // median of the last ~100 values (used by IridiumQdg)
+    val usbPpm: Double? = null,               // received samples against the PC clock (ppm)
+    val usbSpanS: Double = 0.0,
     val messages: List<IridiumMessageItem> = emptyList(),
     val showContent: Boolean = false,
     val voiceChannels: List<IridiumVoiceChannelInfo> = emptyList(),
@@ -143,6 +146,13 @@ object IridiumEngine {
         return 0
     }
 
+    /** Second RF channel on the same LO as Iridium channel [ch] (two antennas, PDOA), 0 if none. */
+    fun pairChannel(rf: RfInfo, ch: Int): Int {
+        val lo = rf.lo.getOrNull(ch - 1) ?: return 0
+        for (i in rf.lo.indices) if (i + 1 != ch && abs(rf.lo[i] - lo) < 1.0) return i + 1
+        return 0
+    }
+
     fun start() {
         if (_state.value.running) return
         rateAvg = 0.0; accum = null; totalWinMs = 0.0; totalBursts = 0
@@ -164,6 +174,7 @@ object IridiumEngine {
         }
         jobs += scope.launch { for ((d, j) in results) sink.add(d, j) }
         jobs += scope.launch { while (currentCoroutineContext().isActive) { sink.publish(); delay(PUBLISH_MS) } }
+        IridiumQdg.start()
     }
 
     fun stop() {
@@ -171,6 +182,8 @@ object IridiumEngine {
         sink?.stopPlayback()
         sink = null
         NativeSdr.nativeIrdStop()
+        IridiumQdg.stop()
+        IridiumPdoa.stop()
         IridiumPositionEngine.reset()
         _state.value = IridiumState(running = false)
     }
@@ -185,7 +198,10 @@ object IridiumEngine {
     }
 
     /** Set assumed receiver height for Doppler positioning (meters ASL). 0 = disabled. */
-    fun setPositionHeight(heightM: Double) = IridiumPositionEngine.setHeightAiding(heightM)
+    fun setPositionHeight(heightM: Double) {
+        IridiumPositionEngine.setHeightAiding(heightM)
+        IridiumQdg.setHeight(if (heightM > 0) heightM else -1.0)
+    }
 
     // ---- continuous detection ---------------------------------------------------------------
 
@@ -194,13 +210,16 @@ object IridiumEngine {
         val s0: Double, val fsIn: Double,       // input sample index of iq[0], IF rate
         val lo: Double, val centerHz: Double,   // LO, burst centre from the LO
         val snrDb: Double, val wallMs: Long,    // system clock at iq[0]
+        val iq2: FloatArray? = null,            // pair channel (two antennas), same samples and filter
     )
 
     private suspend fun detectorLoop(out: Channel<BurstJob>, sink: Sink) {
         val meta = DoubleArray(7 * 128)
         val iq = FloatArray(2 * 4096 * 128)
+        val iq2 = FloatArray(iq.size)
         var started = false
         var lo = 0.0
+        var pair = 0
         while (currentCoroutineContext().isActive) {
             val rx = ReceiverEngine.state.value
             val ch = iridiumChannel(rx.rf)
@@ -208,23 +227,32 @@ object IridiumEngine {
                 if (started) { NativeSdr.nativeIrdStop(); started = false }
                 delay(500); continue
             }
+            // conf changed while running (other LO, pair channel gone or new): restart the detector
+            if (started && (rx.rf.lo.getOrElse(ch - 1) { 0.0 } != lo || pairChannel(rx.rf, ch) != pair)) {
+                NativeSdr.nativeIrdStop(); started = false
+            }
             if (!started) {
                 lo = rx.rf.lo.getOrElse(ch - 1) { 0.0 }
                 started = NativeSdr.nativeIrdStart(ch, lo, BAND_LO, BAND_HI)
                 if (!started) { delay(500); continue }
+                pair = pairChannel(rx.rf, ch)
+                if (pair != 0 && !NativeSdr.nativeIrdSetPair(pair)) pair = 0
             }
-            val n = NativeSdr.nativeIrdPoll(meta, iq)
+            val n = NativeSdr.nativeIrdPoll(meta, iq, if (pair != 0) iq2 else null)
             if (n < 0) { started = false; delay(200); continue }
             val st = NativeSdr.nativeIrdStats()
             val now = System.currentTimeMillis()
             val fsIn = st[5]; val written = st[8]
             sink.native(st)
+            sink.usbRate.add(System.nanoTime() * 1e-9, written, fsIn)
             for (k in 0 until n) {
                 val m = 7 * k
                 val off = meta[m + 5].toInt(); val ns = meta[m + 6].toInt()
                 val j = BurstJob(iq.copyOfRange(off, off + 2 * ns), meta[m + 1], meta[m], fsIn, lo, meta[m + 2],
-                    meta[m + 3], now - ((written - meta[m]) / fsIn * 1000).toLong())
+                    meta[m + 3], now - ((written - meta[m]) / fsIn * 1000).toLong(),
+                    if (pair != 0) iq2.copyOfRange(off, off + 2 * ns) else null)
                 if (out.trySend(j).isFailure) sink.queueDropped++
+                IridiumQdg.offer(j.iq, j.fs, j.lo + j.centerHz, j.wallMs)
             }
             delay(DETECT_POLL_MS)
         }
@@ -238,6 +266,7 @@ object IridiumEngine {
         private val pager = PagerReassembler()
         private val satMap = IridiumSatMap()
         private val ppm = IridiumPpm()
+        val usbRate = SampleRateMeter()
         // voice -> WAV (osmo-ir77 vocoder); null when compiled out or the native lib is missing
         private val voice = if (BuildConfig.IRIDIUM_VOICE && AmbeDecoder.available)
             VoiceAssembler({ VoiceAssembler.outputDir }) else null
@@ -260,7 +289,9 @@ object IridiumEngine {
 
         fun native(st: DoubleArray) { nat = st }
 
-        fun add(d: DemodResult, j: BurstJob) {
+        // add() (results coroutine) and publish() (UI timer) run on different Default threads: the deques,
+        // lists and maps of the sink are not thread-safe (toList() during removeFirst() gave a null element)
+        @Synchronized fun add(d: DemodResult, j: BurstJob) {
             demodulated++
             val f = d.frame ?: return
             perType[f.msgType] = (perType[f.msgType] ?: 0) + 1
@@ -270,7 +301,31 @@ object IridiumEngine {
             val e = IridiumFrameEvent(j.s0 / j.fsIn + dt, j.wallMs + (dt * 1000).toLong(), d.freqHz, j.snrDb, f)
             satMap.add(e)
             ppm.add(e)
-            f.ira?.let { IridiumPositionEngine.addMeasurement(it, d.freqHz, e.wallMs) }
+            // two antennas: phase between them on this burst (the IRA frames also give the satellite)
+            val iq2 = j.iq2
+            if (iq2 != null && d.uwSample.isFinite()) {
+                val (a0, a1) = IridiumPdoa.window(d.uwSample, j.fs)
+                IridiumPdoa.phase(j.iq, iq2, a0, a1)?.let { ph ->
+                    IridiumPdoa.log(e.wallMs, ppm.wallOffsetMedianS, d.freqHz, j.snrDb, ph, f.msgType.name,
+                        f.ira?.satId, f.ira?.beamId)
+                }
+            }
+            f.ira?.let {
+                IridiumPositionEngine.addMeasurement(it, d.freqHz, e.wallMs)
+                // three frequency estimates, compared offline (osc_iridium.py --freq): demodulator, QDG, fine
+                // QDG estimate on this burst only (a job can hold several bursts): from 1 ms before its preamble
+                var fine = Double.NaN; var fq = Double.NaN
+                if (IridiumQdg.iraLogging && d.uwSample.isFinite()) {
+                    val c0 = j.lo + j.centerHz
+                    fine = runCatching { IridiumQdg.fineFreqHz(j.iq, j.fs, d.freqHz - c0, d.uwSample) + c0 }.getOrDefault(Double.NaN)
+                    val a0 = maxOf(0, (d.uwSample - 3.56e-3 * j.fs).toInt())
+                    val a1 = minOf(j.iq.size / 2, (d.uwSample + 2e-3 * j.fs).toInt())
+                    if (a1 > a0) fq = runCatching {
+                        QdgCompress.compress(j.iq.copyOfRange(2 * a0, 2 * a1), j.fs, c0, 0.0)?.foa?.plus(QdgCompress.F_RA)
+                    }.getOrNull() ?: Double.NaN
+                }
+                IridiumQdg.logIra(it, d.freqHz, j.snrDb, e.wallMs, f.bchErrors, ppm.wallOffsetMedianS, fq, fine)
+            }
             f.ida?.let { info ->
                 val pk = ida.add(e.t, e.freqHz, f.uplink, info) ?: return@let
                 val sm = sbd.add(e.t, e.wallMs, pk.second, pk.first) ?: return@let
@@ -397,7 +452,7 @@ object IridiumEngine {
             playbackChannelId = null
         }
 
-        fun publish() {
+        @Synchronized fun publish() {
             val now = System.currentTimeMillis()
             val det = nat[1]
             if (rateT > 0 && now > rateT) {
@@ -415,7 +470,8 @@ object IridiumEngine {
             _state.update {
                 it.copy(
                     stats = stats, sats = satMap.snapshot(),
-                    ppm = ppm.ppm(), ppmPoints = ppm.count, ppmSpanS = ppm.spanS, clockOffsetS = ppm.wallOffsetS,
+                    ppm = ppm.ppm(), ppmPoints = ppm.count, ppmSpanS = ppm.spanS, clockOffsetS = ppm.wallOffsetS, clockOffsetMedianS = ppm.wallOffsetMedianS,
+                    usbPpm = usbRate.ppm(), usbSpanS = usbRate.spanS,
                     messages = messages.toList(),
                     voiceChannels = voiceChannels.sortedBy { it.freqHz },
                     lastDemod = last ?: it.lastDemod, decoded = decoded.toList(), decodeCount = framesTotal.toInt(),

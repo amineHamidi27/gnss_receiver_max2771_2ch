@@ -1,0 +1,34 @@
+=== CH1  F_LO 1568.400 MHz, filtre 16.4 MHz, GAININ 61 (AGC actif)
+  débit USB : 23.9600 Méch/s (958 Mo pour 20 s demandées)
+  niveaux I : -3: 17.0%  -1: 35.4%  +1: 30.3%  +3: 17.4%
+  niveaux Q : -3: 16.9%  -1: 31.1%  +1: 34.8%  +3: 17.3%
+  DC I -0.039  Q +0.048 LSB ; I/Q +0.02 dB, -0.83° (réjection d'image 43 dB)
+  bande -3 dB : -1.47 … +9.48 MHz (largeur 10.9 MHz, RF 1558.92 … 1569.87 MHz)
+  bande -10 dB : -7.59 … +11.30 MHz (largeur 18.9 MHz, RF 1557.10 … 1575.99 MHz)
+  bruit dans la bande / plancher de quantification : 3.9 dB
+  raies > 6 dB : 164 ; les 10 plus fortes :
+     f_éch  +9.4702 MHz  RF  1558.9298 MHz  +13.5 dB  ?
+     f_éch  +9.7354 MHz  RF  1558.6646 MHz  +13.3 dB  ?
+     f_éch +10.0005 MHz  RF  1558.3995 MHz  +13.3 dB  ?
+     f_éch  +9.1714 MHz  RF  1559.2286 MHz  +13.2 dB  ?
+     f_éch +10.2920 MHz  RF  1558.1080 MHz  +13.2 dB  ?
+     f_éch  +7.1499 MHz  RF  1561.2501 MHz  +13.1 dB  ?
+     f_éch  +6.3545 MHz  RF  1562.0455 MHz  +13.0 dB  ?
+     f_éch  +7.1836 MHz  RF  1561.2164 MHz  +12.9 dB  ?
+     f_éch  +9.4365 MHz  RF  1558.9635 MHz  +12.8 dB  ?
+     f_éch  +8.8403 MHz  RF  1559.5597 MHz  +12.7 dB  ?
+=== CH2  F_LO 1218.000 MHz, filtre 23.4 MHz, GAININ 61 (AGC actif)
+  débit USB : 23.9600 Méch/s (958 Mo pour 20 s demandées)
+  niveaux I : -3: 16.4%  -1: 32.0%  +1: 34.8%  +3: 16.8%
+  niveaux Q : -3: 16.5%  -1: 34.4%  +1: 32.2%  +3: 16.9%
+  DC I +0.039  Q -0.010 LSB ; I/Q -0.02 dB, +0.78° (réjection d'image 43 dB)
+  bande -3 dB : -6.45 … +4.62 MHz (largeur 11.1 MHz, RF 1213.38 … 1224.45 MHz)
+  bande -10 dB : -11.46 … +8.20 MHz (largeur 19.7 MHz, RF 1209.80 … 1229.46 MHz)
+  bruit dans la bande / plancher de quantification : 1.8 dB
+  raies > 6 dB : 6 ; les 10 plus fortes :
+     f_éch  -6.0000 MHz  RF  1224.0000 MHz  +13.8 dB  TCXO 51x24
+     f_éch  +0.0000 MHz  RF  1218.0000 MHz  + 9.9 dB  ?
+     f_éch  -6.4072 MHz  RF  1224.4072 MHz  + 9.9 dB  FX2 51x24,008
+     f_éch  +8.1533 MHz  RF  1209.8467 MHz  + 9.9 dB  ?
+     f_éch  -1.9102 MHz  RF  1219.9102 MHz  + 7.0 dB  ?
+     f_éch  -6.9097 MHz  RF  1224.9097 MHz  + 6.9 dB  ?

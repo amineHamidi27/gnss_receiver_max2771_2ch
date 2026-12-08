@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 import com.hamidi.pocketsdr.core.Mountpoint
 import com.hamidi.pocketsdr.ui.MainViewModel
 import com.hamidi.pocketsdr.ui.components.Panel
@@ -50,6 +51,12 @@ import com.hamidi.pocketsdr.ui.components.SectionLabel
 import com.hamidi.pocketsdr.ui.components.ToggleRow
 import com.hamidi.pocketsdr.ui.components.ValueRow
 import com.hamidi.pocketsdr.ui.theme.Sdr
+
+/**
+ * L2 double-difference offsets measured on 2026-10-19 ~11:40-11:55 GPST (base ENSMM, reference
+ * G20 = 0), proposed when the table is first edited. Same satellites about 4 min earlier each day.
+ */
+private const val L2_TABLE_20261019 = "G20=0,G05=-0.35,G14=0.27,G15=0.09,G18=0.05,G23=0.28,G24=-0.20"
 
 private sealed interface RtkEdit {
     data class Choice(val title: String, val options: List<String>, val onPick: (Int) -> Unit) : RtkEdit
@@ -121,10 +128,61 @@ fun RtkSetupScreen(vm: MainViewModel, onBack: () -> Unit) {
                     val fr = listOf("L1 only", "Multi-frequency (L1 + L2/L5)")
                     ValueRow("Frequencies", "The board receives L1 on CH1 (CH2 optional)", fr[(s.rtkFreqs - 1).coerceIn(0, 1)]) {
                         edit = RtkEdit.Choice("Frequencies", fr) { i -> vm.updateSettings { it.copy(rtkFreqs = i + 1) } } }
+                    val l2n = s.rtkL2Corr.split(',', ';', ' ').count { '=' in it }
+                    ValueRow("L2 phase table (experimental)",
+                             "Per-satellite GPS L2 correction, cycles (only with L1 + L2); others use L1 only",
+                             if (l2n > 0) "$l2n satellites" else "off") {
+                        text("L2 table, e.g. G05=-0.35,G14=0.27 (empty = off)",
+                             s.rtkL2Corr.ifEmpty { L2_TABLE_20261019 }) { t ->
+                            vm.updateSettings { it.copy(rtkL2Corr = t.trim()) } } }
+                    val l2a = s.rtkL2AntE != 0.0 || s.rtkL2AntN != 0.0 || s.rtkL2AntU != 0.0
+                    ValueRow("L2 antenna offset (cm) — East / North / Up",
+                             "Position of the L2 antenna (J4) relative to the L1 antenna (J1). Keep both antennas " +
+                             "fixed together and oriented the same way (arrow to north). Measure with tools/l2_antfit.py.",
+                             if (l2a) "%.1f / %.1f / %.1f".format(s.rtkL2AntE, s.rtkL2AntN, s.rtkL2AntU) else "off") {
+                        text("L2 antenna offset in cm: East North Up (e.g. 2.5 9.7 -3.0; empty = off)",
+                             if (l2a) "%.1f %.1f %.1f".format(Locale.US, s.rtkL2AntE, s.rtkL2AntN, s.rtkL2AntU) else "") { t ->
+                            val v = t.split(' ', ',', ';', '/').filter { it.isNotEmpty() }.map { it.toDoubleOrNull() }
+                            if (v.isEmpty()) vm.updateSettings { it.copy(rtkL2AntE = 0.0, rtkL2AntN = 0.0, rtkL2AntU = 0.0) }
+                            else if (v.size == 3 && v.all { it != null }) vm.updateSettings {
+                                it.copy(rtkL2AntE = v[0]!!, rtkL2AntN = v[1]!!, rtkL2AntU = v[2]!!) } } }
+                    // input helper only: E/N/U stays the single stored representation
+                    ValueRow("L2 antenna as distance / azimuth / up",
+                             "If you rotate the plate, measure the new direction of the arrow J1→J4 with a compass " +
+                             "and enter it here. Horizontal distance (cm), azimuth (° clockwise from north), up (cm).",
+                             if (l2a) "%.1f cm / %.1f° / %.1f cm".format(
+                                 Math.hypot(s.rtkL2AntE, s.rtkL2AntN),
+                                 (Math.toDegrees(Math.atan2(s.rtkL2AntE, s.rtkL2AntN)) + 360.0) % 360.0, s.rtkL2AntU) else "off") {
+                        text("Distance (cm), azimuth (°), up (cm), e.g. 10.0 14.5 -3.0",
+                             "") { t ->
+                            val v = t.split(' ', ',', ';', '/').filter { it.isNotEmpty() }.map { it.toDoubleOrNull() }
+                            if (v.size == 3 && v.all { it != null } && v[0]!! >= 0.0) {
+                                val az = Math.toRadians(v[1]!!)
+                                vm.updateSettings { it.copy(rtkL2AntE = v[0]!! * Math.sin(az),
+                                                            rtkL2AntN = v[0]!! * Math.cos(az), rtkL2AntU = v[2]!!) }
+                            } } }
+                    TextButton(onClick = { vm.updateSettings { it.copy(rtkL2AntE = 2.5, rtkL2AntN = 9.7, rtkL2AntU = -3.0) } }) {
+                        Text("Use 2026-10-22 measurement (E 2.5, N 9.7, U -3.0)") }
                     val ratios = listOf(2.0, 2.5, 3.0, 4.0, 5.0)
                     ValueRow("Ratio threshold", "Validation of the fixed solution", "%.1f".format(s.rtkRatio)) {
                         edit = RtkEdit.Choice("Ratio threshold", ratios.map { "%.1f".format(it) }) { i ->
                             vm.updateSettings { it.copy(rtkRatio = ratios[i]) } } }
+                    ToggleRow("Cycle-slip detector (TDCP)",
+                              "Flags phase jumps the receiver does not report (removes most false fixes)",
+                              s.rtkTdcp) { v -> vm.updateSettings { it.copy(rtkTdcp = v) } }
+                    ToggleRow("C/N0 weighting (experimental)",
+                              "Trusts weak satellites less; fewer false fixes in L1 only, not tested in motion",
+                              s.rtkCn0Weight) { v -> vm.updateSettings { it.copy(rtkCn0Weight = v) } }
+                    val minAmbs = listOf(0, 6, 8, 10)
+                    ValueRow("Minimum ambiguities", "No fix with fewer satellite pairs (too few = false fix)",
+                             if (s.rtkMinAmb > 0) "${s.rtkMinAmb}" else "off") {
+                        edit = RtkEdit.Choice("Minimum ambiguities", minAmbs.map { if (it > 0) "$it" else "off" }) { i ->
+                            vm.updateSettings { it.copy(rtkMinAmb = minAmbs[i]) } } }
+                    val guards = listOf(0.0, 30.0, 60.0, 120.0)
+                    ValueRow("Start-up guard", "No fix before the float solution has converged",
+                             if (s.rtkFixGuardSec > 0) "%.0f s".format(s.rtkFixGuardSec) else "off") {
+                        edit = RtkEdit.Choice("Start-up guard", guards.map { if (it > 0) "%.0f s".format(it) else "off" }) { i ->
+                            vm.updateSettings { it.copy(rtkFixGuardSec = guards[i]) } } }
                     Text("Constellations", fontSize = 15.sp, color = Sdr.Text, modifier = Modifier.padding(top = 12.dp))
                     FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {

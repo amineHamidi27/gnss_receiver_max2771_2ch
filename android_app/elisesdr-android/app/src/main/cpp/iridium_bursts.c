@@ -11,7 +11,10 @@
 //    to ~600 kS/s, centre refined on its spectrum (Welch), downmix of the residue, FIR
 //    low-pass +-20 kHz and decimation to ~150 kS/s (6 samples / symbol at 25 kbaud);
 //  - nativeIrdPoll() processes the IF written since the previous call and returns the bursts
-//    with their absolute sample index, for the demodulator (Kotlin).
+//    with their absolute sample index, for the demodulator (Kotlin);
+//  - two antennas (PDOA, nativeIrdSetPair): a second RF channel on the same LO is extracted on the
+//    same samples with the same downmix, centre and filter as the detection channel, so that the
+//    two outputs differ only by the antenna phase and noise (sum x1 conj(x2) gives the phase).
 
 #ifndef IRD_NO_JNI
 #include <jni.h>
@@ -38,6 +41,8 @@
 #define MAX_TRACK  128
 #define MAX_PEND   256
 #define MAX_OUT    256
+#define F_RA       1626.270833e6   // ring-alert channel: the only one used for PDOA (pair extraction)
+#define PAIR_HZ    50e3            // Doppler span around it
 
 typedef struct {
     double fsum, wsum;          // power-weighted bin centroid
@@ -51,13 +56,14 @@ typedef struct {
     int n;                      // output samples
     double f, snr_db, dur;      // centre (Hz from LO), SNR (dB), duration (s)
     float *iq;                  // n complex samples
+    float *iq2;                 // n complex samples of the pair channel (NULL without pair)
 } burst_t;
 
 typedef struct { int64_t s0, s1; double f, snr_db, dur; } pend_t;
 
 static struct {
-    int on, ch, nfft, hop, b0, b1, d1, d2;
-    double fs;
+    int on, ch, ch2, nfft, hop, b0, b1, d1, d2;   // ch2: pair channel (0: none)
+    double fs, lo;
     int64_t s;                  // next frame start (sample index)
     float *floor, *pw, *win;
     sdr_cpx_t *c1, *c2;
@@ -71,7 +77,7 @@ static struct {
 
 static void free_out(void)
 {
-    for (int i = 0; i < D.nout; i++) free(D.out[i].iq);
+    for (int i = 0; i < D.nout; i++) { free(D.out[i].iq); free(D.out[i].iq2); }
     D.nout = 0;
 }
 
@@ -93,20 +99,15 @@ static inline void rd(const sdr_buff_t *b, int64_t s, float *re, float *im)
 }
 
 // ---- extraction ------------------------------------------------------------------------
-static int extract(const sdr_buff_t *buff, const pend_t *p, burst_t *o)
+// stage 1: downmix by f (block rotor: table over one boxcar block, phasor per block), boxcar /d1
+static void stage1(const sdr_buff_t *buff, const pend_t *p, int n1, float *xr, float *xi)
 {
-    double fs = D.fs, fs1 = fs / D.d1;
-    int n1 = (int)((p->s1 - p->s0) / D.d1);
-    if (n1 < NWELCH) return 0;
-    float *xr = (float *)malloc(sizeof(float) * n1), *xi = (float *)malloc(sizeof(float) * n1);
-    if (!xr || !xi) { free(xr); free(xi); return 0; }
-
-    // stage 1: downmix by f (block rotor: table over one boxcar block, phasor per block), boxcar /d1
+    double fs = D.fs;
     int d1 = D.d1;
-    float *tr = (float *)malloc(sizeof(float) * d1), *ti = (float *)malloc(sizeof(float) * d1);
+    float tr[d1], ti[d1];
     double w = -2.0 * M_PI * p->f / fs;
     for (int k = 0; k < d1; k++) { tr[k] = (float)cos(w * k); ti[k] = (float)sin(w * k); }
-    double pr = 1.0, pi = 0.0;                     // constant phase: irrelevant for DQPSK
+    double pr = 1.0, pi = 0.0;                     // same phase law on both channels of a pair
     double br = cos(w * d1), bi = sin(w * d1);
     for (int m = 0; m < n1; m++) {
         float ar = 0.0f, ai = 0.0f;
@@ -121,10 +122,34 @@ static int extract(const sdr_buff_t *buff, const pend_t *p, burst_t *o)
         double t = pr * br - pi * bi; pi = pr * bi + pi * br; pr = t;
         if ((m & 255) == 0) { double g = 1.0 / sqrt(pr * pr + pi * pi); pr *= g; pi *= g; }
     }
-    free(tr); free(ti);
+}
 
-    // centre refinement: Welch spectrum (Hann), centroid of the power above the median, +-40 kHz
+// stage 2: downmix by df, FIR +-20 kHz, decimation by d2 into iq (n complex); xr, xi are overwritten
+static void stage2(float *xr, float *xi, int n1, double df, int n, float *iq)
+{
+    double fs1 = D.fs / D.d1;
+    int d2 = D.d2;
+    double w2 = -2.0 * M_PI * df / fs1, rr = 1.0, ri = 0.0, sr = cos(w2), si = sin(w2);
+    for (int m = 0; m < n1; m++) {
+        float a = xr[m], b = xi[m];
+        xr[m] = (float)(a * rr - b * ri); xi[m] = (float)(a * ri + b * rr);
+        double t = rr * sr - ri * si; ri = rr * si + ri * sr; rr = t;
+    }
+    for (int m = 0; m < n; m++) {
+        float yr = 0.0f, yi = 0.0f;
+        const float *pr2 = xr + m * d2, *pi2 = xi + m * d2;
+        for (int k = 0; k < NTAP; k++) { yr += D.h[k] * pr2[k]; yi += D.h[k] * pi2[k]; }
+        iq[2 * m] = yr; iq[2 * m + 1] = yi;
+    }
+}
+
+// centre refinement: Welch spectrum (Hann), centroid of the power above the median, +-40 kHz
+static double refine(const float *xr, const float *xi, int n1)
+{
+    double fs1 = D.fs / D.d1;
     float *ps = (float *)calloc(NWELCH, sizeof(float));
+    float *srt = (float *)malloc(sizeof(float) * NWELCH);
+    if (!ps || !srt) { free(ps); free(srt); return 0.0; }
     for (int seg = 0; seg + NWELCH <= n1; seg += NWELCH / 2) {
         for (int k = 0; k < NWELCH; k++) {
             float wv = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * k / (NWELCH - 1));
@@ -133,7 +158,6 @@ static int extract(const sdr_buff_t *buff, const pend_t *p, burst_t *o)
         sdr_cpx_fft(D.c1, NWELCH, SDR_FFT_FORWARD, D.c2);
         for (int k = 0; k < NWELCH; k++) ps[k] += D.c2[k][0] * D.c2[k][0] + D.c2[k][1] * D.c2[k][1];
     }
-    float *srt = (float *)malloc(sizeof(float) * NWELCH);
     memcpy(srt, ps, sizeof(float) * NWELCH);
     for (int i = 1; i < NWELCH; i++) {                      // insertion sort (512)
         float v = srt[i]; int j = i - 1;
@@ -152,28 +176,31 @@ static int extract(const sdr_buff_t *buff, const pend_t *p, burst_t *o)
     if (sw > 0) df = sf / sw;
     if (df > 30e3) df = 30e3;
     if (df < -30e3) df = -30e3;
+    return df;
+}
 
-    // stage 2: downmix by df, FIR +-20 kHz, decimation by d2
-    int d2 = D.d2, n = (n1 - NTAP) / d2;
-    if (n < 64) { free(xr); free(xi); return 0; }
-    float *iq = (float *)malloc(sizeof(float) * 2 * n);
-    if (!iq) { free(xr); free(xi); return 0; }
-    double w2 = -2.0 * M_PI * df / fs1, rr = 1.0, ri = 0.0, sr = cos(w2), si = sin(w2);
-    for (int m = 0; m < n1; m++) {
-        float a = xr[m], b = xi[m];
-        xr[m] = (float)(a * rr - b * ri); xi[m] = (float)(a * ri + b * rr);
-        double t = rr * sr - ri * si; ri = rr * si + ri * sr; rr = t;
-    }
-    for (int m = 0; m < n; m++) {
-        float yr = 0.0f, yi = 0.0f;
-        const float *pr2 = xr + m * d2, *pi2 = xi + m * d2;
-        for (int k = 0; k < NTAP; k++) { yr += D.h[k] * pr2[k]; yi += D.h[k] * pi2[k]; }
-        iq[2 * m] = yr; iq[2 * m + 1] = yi;
+// buff2: pair channel or NULL (same sample index = same instant: one RAW8 byte carries both channels)
+static int extract(const sdr_buff_t *buff, const sdr_buff_t *buff2, const pend_t *p, burst_t *o)
+{
+    int n1 = (int)((p->s1 - p->s0) / D.d1);
+    if (n1 < NWELCH) return 0;
+    int n = (n1 - NTAP) / D.d2;
+    if (n < 64) return 0;
+    float *xr = (float *)malloc(sizeof(float) * n1), *xi = (float *)malloc(sizeof(float) * n1);
+    float *iq = (float *)malloc(sizeof(float) * 2 * n), *iq2 = NULL;
+    if (!xr || !xi || !iq) { free(xr); free(xi); free(iq); return 0; }
+    stage1(buff, p, n1, xr, xi);
+    double df = refine(xr, xi, n1);
+    stage2(xr, xi, n1, df, n, iq);
+    // pair: ring-alert bursts only (the phase is used with the Doppler of a known carrier): half the cost
+    if (buff2 && fabs(D.lo + p->f + df - F_RA) < PAIR_HZ && (iq2 = (float *)malloc(sizeof(float) * 2 * n))) {
+        stage1(buff2, p, n1, xr, xi);              // same f, df and filter: only the antenna differs
+        stage2(xr, xi, n1, df, n, iq2);
     }
     free(xr); free(xi);
     // output m is centred on input sample s0 + (m*d2 + (NTAP-1)/2)*d1 + (d1-1)/2 (boxcar + FIR delays)
-    o->s0 = (double)p->s0 + (NTAP - 1) / 2.0 * d1 + (d1 - 1) / 2.0;
-    o->n = n; o->iq = iq;
+    o->s0 = (double)p->s0 + (NTAP - 1) / 2.0 * D.d1 + (D.d1 - 1) / 2.0;
+    o->n = n; o->iq = iq; o->iq2 = iq2;
     o->f = p->f + df; o->snr_db = p->snr_db; o->dur = p->dur;
     return 1;
 }
@@ -269,7 +296,7 @@ static int ird_core_start(double fs, double lo, double flo, double fhi, int64_t 
 {
     ird_free();
     memset(&D, 0, sizeof(D));
-    D.fs = fs;
+    D.fs = fs; D.lo = lo;
     int nfft = 64;
     while (nfft * 2 <= D.fs / BIN_HZ * 1.5) nfft *= 2;
     D.nfft = nfft;
@@ -299,8 +326,9 @@ static int ird_core_start(double fs, double lo, double flo, double fhi, int64_t 
     return 1;
 }
 
-// Detection and extraction of the IF written up to s_end (keep: samples kept by the ring buffer).
-static void ird_core_poll(const sdr_buff_t *buff, int64_t s_end, int64_t keep)
+// Detection and extraction of the IF written up to s_end (keep: samples kept by the ring buffer);
+// buff2: pair channel (PDOA) or NULL.
+static void ird_core_poll(const sdr_buff_t *buff, const sdr_buff_t *buff2, int64_t s_end, int64_t keep)
 {
     if (s_end - D.s > keep / 2 || D.s > s_end + (int64_t)D.fs) {   // behind, or receiver restarted
         D.s = s_end - (int64_t)(0.1 * D.fs); D.gaps++;
@@ -316,7 +344,7 @@ static void ird_core_poll(const sdr_buff_t *buff, int64_t s_end, int64_t keep)
         pend_t *p = D.pend + i;
         if (p->s1 > s_end) { i++; continue; }
         if (s_end - p->s0 > keep || p->s0 < 0 || D.nout >= MAX_OUT) D.dropped++;
-        else if (extract(buff, p, D.out + D.nout)) { D.nout++; D.extracted++; }
+        else if (extract(buff, buff2, p, D.out + D.nout)) { D.nout++; D.extracted++; }
         D.pend[i] = D.pend[--D.npend];
     }
 }
@@ -345,6 +373,17 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeIrdStart)(JNIEnv *env, jclass cls, jint 
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// Pair channel ch2 (1-based, same LO as the detection channel; 0: none), after nativeIrdStart.
+JNIEXPORT jboolean JNICALL JNI_FN(nativeIrdSetPair)(JNIEnv *env, jclass cls, jint ch2)
+{
+    sdr_rcv_t *rcv = jni_rcv_lock();
+    int ok = 0;
+    if (ch2 == 0) { D.ch2 = 0; ok = 1; }
+    else if (D.on && rcv && rcv->state && ch2 >= 1 && ch2 <= rcv->nrfch && ch2 != D.ch) { D.ch2 = ch2; ok = 1; }
+    jni_rcv_unlock();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL JNI_FN(nativeIrdStop)(JNIEnv *env, jclass cls)
 {
     jni_rcv_lock();
@@ -354,26 +393,38 @@ JNIEXPORT void JNICALL JNI_FN(nativeIrdStop)(JNIEnv *env, jclass cls)
 
 // Process the IF written since the last call; returns the number of bursts written.
 // meta: 7 doubles per burst [s0, fs_out, f (Hz from LO), snr_db, dur_ms, iq_offset, n];
-// iq: interleaved I/Q floats. Bursts that do not fit wait for the next call.
-JNIEXPORT jint JNICALL JNI_FN(nativeIrdPoll)(JNIEnv *env, jclass cls, jdoubleArray jmeta, jfloatArray jiq)
+// iq: interleaved I/Q floats; iq2 (may be null): the pair channel at the same offsets (zeros when the
+// burst has no pair samples). Bursts that do not fit wait for the next call.
+JNIEXPORT jint JNICALL JNI_FN(nativeIrdPoll)(JNIEnv *env, jclass cls, jdoubleArray jmeta, jfloatArray jiq,
+    jfloatArray jiq2)
 {
     sdr_rcv_t *rcv = jni_rcv_lock();
     if (!D.on || !rcv || !rcv->state || D.ch > rcv->nrfch || D.fs != rcv->fs) { jni_rcv_unlock(); return -1; }
     sdr_buff_t *buff = rcv->buff[D.ch - 1];
+    sdr_buff_t *buff2 = D.ch2 >= 1 && D.ch2 <= rcv->nrfch ? rcv->buff[D.ch2 - 1] : NULL;
     sdr_mutex_lock(&rcv->mtx);
     int64_t s_end = rcv->ix * rcv->N;
     sdr_mutex_unlock(&rcv->mtx);
-    ird_core_poll(buff, s_end, (int64_t)buff->N - 2 * (int64_t)rcv->N);
+    ird_core_poll(buff, buff2, s_end, (int64_t)buff->N - 2 * (int64_t)rcv->N);
     // output
     int mcap = (*env)->GetArrayLength(env, jmeta) / 7, icap = (*env)->GetArrayLength(env, jiq);
+    if (jiq2 && (*env)->GetArrayLength(env, jiq2) < icap) icap = (*env)->GetArrayLength(env, jiq2);
     int nb = 0, off = 0;
     while (nb < D.nout && nb < mcap && off + 2 * D.out[nb].n <= icap) {
         burst_t *o = D.out + nb;
         double m[7] = {o->s0, D.fs / D.d1 / D.d2, o->f, o->snr_db, o->dur * 1e3, off, o->n};
         (*env)->SetDoubleArrayRegion(env, jmeta, nb * 7, 7, m);
         (*env)->SetFloatArrayRegion(env, jiq, off, 2 * o->n, o->iq);
+        if (jiq2) {
+            if (o->iq2) (*env)->SetFloatArrayRegion(env, jiq2, off, 2 * o->n, o->iq2);
+            else {
+                float z[256] = {0};
+                for (int k = 0; k < 2 * o->n; k += 256)
+                    (*env)->SetFloatArrayRegion(env, jiq2, off + k, 2 * o->n - k < 256 ? 2 * o->n - k : 256, z);
+            }
+        }
         off += 2 * o->n;
-        free(o->iq);
+        free(o->iq); free(o->iq2);
         nb++;
     }
     memmove(D.out, D.out + nb, sizeof(burst_t) * (D.nout - nb));

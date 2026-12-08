@@ -17,7 +17,7 @@ enum class IfType(val label: String, val mitigation: String) {
     CW("Narrowband (CW) interference", "Continuous carrier, external or from the board. The notch removes it with negligible signal loss."),
     SWEPT("Swept / chirp jammer", "Frequency moves (personal privacy device). Cannot be notched: move away, pulse blanking helps a little."),
     PARTIAL("Partial-band interference", "Several hundred kHz wide. The notch only reduces it; narrower IF filter or shielding."),
-    PULSED("Pulsed interference", "Bursts (radar, DME, Iridium, electrical noise). Pulse blanking removes the affected samples."),
+    PULSED("Pulsed interference", "Bursts (radar, DME, satellite phones, electrical noise). Pulse blanking removes the affected samples."),
     WIDEBAND("Wideband interference / blockage", "C/N0 dropped on every satellite without a visible line: wideband jammer or antenna masked. No digital fix."),
     SATURATION("ADC saturation", "Too many full-scale samples: gain too high or a strong interferer near the band."),
 }

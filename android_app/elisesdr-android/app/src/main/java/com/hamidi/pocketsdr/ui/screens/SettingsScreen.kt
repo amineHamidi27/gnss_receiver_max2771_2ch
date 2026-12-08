@@ -161,6 +161,12 @@ fun SettingsScreen(vm: MainViewModel, onOpenLab: () -> Unit = {}, onOpenIridium:
                         choice("Code smoothing", smooths.map { if (it > 0) "%.0f s".format(it) else "off" }) { i ->
                             vm.updateSettings { it.copy(codeSmoothSec = smooths[i]) } }
                     }
+                    ToggleRow("Position Kalman filter",
+                        "Static receivers only (a moving one is not followed). Smooths the position, not RTK; keep Code smoothing on",
+                        s.pvtEkf, enabled = !locked) { v -> vm.updateSettings { it.copy(pvtEkf = v) } }
+                    ToggleRow("Smoothing slip check (experimental)",
+                        "Restarts code smoothing of a satellite whose code minus carrier drifts (> 0.4 m/s over 40 s)",
+                        s.pvtSlipCheck, enabled = !locked) { v -> vm.updateSettings { it.copy(pvtSlipCheck = v) } }
                     ValueRow("Extra options", "Passed to the receiver (e.g. -RFCH L5I:2)",
                         s.extraOpt.ifEmpty { "none" }, showDivider = false) {
                         if (!locked) edit = Edit.TextValue("Extra receiver options", s.extraOpt) { t ->

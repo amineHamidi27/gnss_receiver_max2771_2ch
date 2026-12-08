@@ -1,0 +1,54 @@
+Circuit: * Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim5_fx2_crystal.asc
+
+.OP point found by inspection.
+.step cp=0
+.step cp=2e-012
+.step cp=3e-012
+.step cp=6e-012
+.step cp=1e-011
+.step cp=1.2e-011
+
+
+Measurement: dppm
+  step	(frequency-24meg)/24	at
+     1	(47.2934dB,0°)	2.40056e+007
+     2	(44.851dB,0°)	2.40042e+007
+     3	(43.5516dB,0°)	2.40036e+007
+     4	(39.0729dB,0°)	2.40022e+007
+     5	(29.35dB,0°)	2.40007e+007
+     6	(14.2445dB,0°)	2.40001e+007
+
+Measurement: tosc
+  step	mag(v(xf))	at
+     1	(15.6772dB,0°)	2.40056e+007
+     2	(14.9972dB,0°)	2.40042e+007
+     3	(14.6479dB,0°)	2.40036e+007
+     4	(13.5805dB,0°)	2.40022e+007
+     5	(12.1469dB,0°)	2.40007e+007
+     6	(11.4375dB,0°)	2.40001e+007
+
+Measurement: fosc
+  step	frequency	at
+     1	(147.606dB,0°)	2.40056e+007
+     2	(147.606dB,0°)	2.40042e+007
+     3	(147.606dB,0°)	2.40036e+007
+     4	(147.605dB,0°)	2.40022e+007
+     5	(147.604dB,0°)	2.40007e+007
+     6	(147.604dB,0°)	2.40001e+007
+
+
+Date: Mon Oct 26 10:54:36 2026
+Total elapsed time: 0.948 seconds.
+
+tnom = 27
+temp = 27
+method = trap
+totiter = 0
+traniter = 0
+tranpoints = 0
+accept = 0
+rejected = 0
+matrix size = 6
+fillins = 2
+solver = Normal
+

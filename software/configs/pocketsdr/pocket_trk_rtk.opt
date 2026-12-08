@@ -1,0 +1,10 @@
+# Options pocket_trk pour le RTK avec la carte sdr_board_max2771 (2026-12-05)
+# Voir experiments/261205_rtk_sauts_phase : le LO de CH1 a de brefs coups de phase (quelques ms) ;
+# une PLL large (20 Hz, pocket_trk_bw20.opt) les suit et la boucle de Costas glisse de 1/2 cycle
+# (26 sauts en 10 min, fix RTK tous faux). A 5 Hz : 0 fix faux, fix stable a 137 s (rejeu 10 min).
+# DLL 0,1 Hz : moins de bruit de code. Le 261003 la PLL 5 Hz decrochait (TCXO) ; plus le cas le 261205.
+# Usage : pocket_trk ... -opt software/configs/pocketsdr/pocket_trk_rtk.opt
+b_pll = 5       # bande PLL (Hz), defaut 5
+b_fll_w = 20    # FLL large (Hz), defaut 5
+b_fll_n = 10    # FLL etroite (Hz), defaut 2
+b_dll = 0.1     # DLL (Hz), defaut 0.25

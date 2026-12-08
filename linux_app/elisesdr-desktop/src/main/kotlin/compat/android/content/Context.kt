@@ -23,7 +23,7 @@ open class Context {
 
     /**
      * Outputs (NMEA, RTCM, logs, GPX…) go to ~/EliseSDR: ReceiverEngine asks for type null and
-     * appends "EliseSDR"; a typed folder (e.g. "iridium" for voice WAVs) is ~/EliseSDR/<type>.
+     * appends "EliseSDR"; a typed folder is ~/EliseSDR/<type>.
      */
     fun getExternalFilesDir(type: String?): File? {
         val home = File(System.getProperty("user.home"))

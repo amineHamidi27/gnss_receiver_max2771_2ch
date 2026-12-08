@@ -1,0 +1,35 @@
+* Z:\home\amine\Desktop\gnss_receiver_max2771\ltspice_simu\sim4_tcxo_distribution.asc
+Btcxo N001 0 V=limit(0.55*sin(2*pi*24Meg*time),-0.4,0.4)
+Rtc N001 N002 {Rtc}
+Rser N002 pllclk {Rser}
+C8 pllclk xtal1 10n
+Cx8 xtal1 0 {Cx}
+Rx8 xtal1 0 {Rx}
+C12 pllclk xtal2 10n
+Cx12 xtal2 0 {Cx}
+Rx12 xtal2 0 {Rx}
+Cj2 pllclk 0 1p
+Rj2 pllclk 0 {Rj2}
+* Sim 4 : distribution de l'horloge TCXO1 24 MHz vers XTAL de U1 (via C8 10 nF) et U2 (via C12 10 nF), et vers J2 (SMA, souvent ouvert)
+* TCXO modele = sinusoide ecretee (+-0.4 V, soit 0.8 Vpp a vide) derriere Rtc (impedance de sortie, HYPOTHESE 50 ohm, sensibilite 100 ohm). Rser = 22 ohm optionnel (essai de l'utilisateur).
+* Entree XTAL du MAX2771 = Cx || Rx (HYPOTHESE : 3 pF || 10 kohm ; le datasheet ne donne pas l'impedance). J2 : 1 pF de connecteur ouvert, ou cable vers instrument 50 ohm.
+* Critere datasheet MAX2771 : niveau de reference >= 0.5 Vp-p (sinus). Mesures PP sur la fin de la simulation (regime etabli).
+* TCXO1 : sinus ecretee 0.8 Vpp
+* net PLL_CLK
+* entree XTAL U1
+* entree XTAL U2
+* J2 : Rj2 = 1G (ouvert) ou 50 ohm (cable)
+.param case=1
+.param Rj2=table(case,1,1G,2,50,3,1G,4,50,5,1G,6,50,7,1G,8,50,9,1G,10,1G)
+.param Rser=table(case,1,1m,2,1m,3,22,4,22,5,1m,6,1m,7,22,8,22,9,1m,10,22)
+.param Rtc=table(case,1,50,2,50,3,50,4,50,5,100,6,100,7,100,8,100,9,50,10,50)
+.param Rx=table(case,1,10k,2,10k,3,10k,4,10k,5,10k,6,10k,7,10k,8,10k,9,2k,10,2k)
+.param Cx=table(case,1,3p,2,3p,3,3p,4,3p,5,3p,6,3p,7,3p,8,3p,9,6p,10,6p)
+.step param case 1 10 1
+.tran 0 2u 0 0.1n
+.meas TRAN v1pp PP V(xtal1) FROM=1.5u TO=2u
+.meas TRAN v2pp PP V(xtal2) FROM=1.5u TO=2u
+.meas TRAN vjpp PP V(pllclk) FROM=1.5u TO=2u
+.meas TRAN v1rms RMS V(xtal1) FROM=1.5u TO=2u
+.backanno
+.end

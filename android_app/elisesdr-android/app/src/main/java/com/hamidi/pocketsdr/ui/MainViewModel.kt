@@ -194,8 +194,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun iridiumStart() {
         // voice calls -> WAV files (only used when BuildConfig.IRIDIUM_VOICE)
         com.hamidi.pocketsdr.core.VoiceAssembler.outputDir = getApplication<Application>().getExternalFilesDir("iridium")
+        // real-time QDG: Iridium TLE (Celestrak, refreshed when older than 24 h) kept there too
+        com.hamidi.pocketsdr.core.IridiumQdg.dir = getApplication<Application>().getExternalFilesDir("iridium")
         com.hamidi.pocketsdr.core.IridiumEngine.start()
     }
+    val iridiumQdg: StateFlow<com.hamidi.pocketsdr.core.QdgState> = com.hamidi.pocketsdr.core.IridiumQdg.state
+    fun iridiumReloadTle() = com.hamidi.pocketsdr.core.IridiumQdg.reloadTle()
     fun iridiumStop() = com.hamidi.pocketsdr.core.IridiumEngine.stop()
     fun iridiumShowContent(on: Boolean) = com.hamidi.pocketsdr.core.IridiumEngine.setShowContent(on)
     fun iridiumListenVoiceChannel(id: Int?) = com.hamidi.pocketsdr.core.IridiumEngine.listenVoiceChannel(id)

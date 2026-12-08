@@ -114,4 +114,52 @@ class RunTrackerTest {
         assertEquals(1.5, RunTracker.parseTime("2026/10/11 16:21:28.500")!! -
                           RunTracker.parseTime("2026/10/11 16:21:27.000")!!, 1e-6)
     }
+
+    // ---- RTK positions (quality FIX / FLOAT): cm-level noise, counted directly ----
+
+    /** RTK fix at north / east offsets (m) plus [sd] m noise per axis. */
+    private fun RunTracker.rtk(t: Double, n: Double, e: Double, q: Int = RtkQuality.FIX, sd: Double = 0.01) =
+        feed(t, lat0 + (n + sd * rnd.nextGaussian()) / k,
+                lon0 + (e + sd * rnd.nextGaussian()) / (k * cos(Math.toRadians(lat0))), 0.0, 0.0, q)
+
+    @Test fun rtkStandingStillCountsNothing() {
+        val r = RunTracker()
+        for (t in 0 until 600) r.rtk(t.toDouble(), 0.0, 0.0)
+        assertTrue("phantom RTK FIX distance ${r.distanceM} m in 10 min", r.distanceM < 1.0)
+        for (t in 600 until 1200) r.rtk(t.toDouble(), 0.0, 0.0, RtkQuality.FLOAT, 0.10)
+        assertTrue("phantom RTK FLOAT distance ${r.distanceM} m in 20 min", r.distanceM < 3.0)
+        assertEquals(0.0, r.speed(), 0.1)
+    }
+
+    @Test fun rtkCircleIsDrawnAsACircle() {
+        val r = RunTracker()
+        val c = 60.0; val rad = c / (2 * Math.PI); val v = 1.2      // 60 m around, walking pace
+        val n = (3 * c / v).toInt()                                 // 3 laps, 150 s
+        for (t in 0..n) {
+            val a = v * t / rad
+            r.rtk(t.toDouble(), rad * Math.sin(a), rad * (1 - Math.cos(a)))
+        }
+        assertEquals(180.0, r.distanceM, 2.0)
+        assertTrue("path ${r.path.size} points", r.path.size > 100)
+        // every drawn point lies on the circle (within 5 cm)
+        val maxErr = r.path.maxOf { (la, lo) ->
+            val pn = (la - lat0) * k; val pe = (lo - lon0) * k * cos(Math.toRadians(lat0))
+            Math.abs(Math.hypot(pn, pe - rad) - rad)
+        }
+        assertTrue("path off the circle by $maxErr m", maxErr < 0.05)
+        assertEquals(v, r.speed(), 0.1)
+    }
+
+    @Test fun rtkLostThenBackDoesNotJump() {
+        val r = RunTracker()
+        for (t in 0..100) r.rtk(t.toDouble(), 0.0, 1.0 * t)                    // 100 m in RTK FIX
+        assertEquals(100.0, r.distanceM, 1.0)
+        // RTK lost for 60 s: SINGLE fixes (3.6 m noise) with Doppler speed while walking on
+        for (t in 101..160) r.feed(t.toDouble(), lat0 + (sigma * rnd.nextGaussian()) / k,
+            lon0 + (1.0 * t + sigma * rnd.nextGaussian()) / (k * cos(Math.toRadians(lat0))), 1.0, 0.0)
+        val atSingle = r.distanceM
+        assertTrue("SINGLE leg $atSingle m", atSingle in 150.0..170.0)
+        for (t in 161..260) r.rtk(t.toDouble(), 0.0, 1.0 * t)                  // RTK back, 100 m more
+        assertEquals(atSingle + 99.0, r.distanceM, 2.0)                       // no jump at the switch
+    }
 }

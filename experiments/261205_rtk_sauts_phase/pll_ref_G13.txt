@@ -1,0 +1,1 @@
+FI +0 Hz ; G13: Doppler +2347.2 Hz (signe +1), code 15253 éch ; |P| moyen 4310, erreur PLL 12.2° rms

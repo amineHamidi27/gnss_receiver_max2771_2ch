@@ -65,7 +65,7 @@ object ReceiverEngine {
         val useRtk = rtk.running && (st.stat == RtkQuality.FIX || st.stat == RtkQuality.FLOAT) &&
                      st.latDeg != 0.0 && st.ageSec < 10.0
         val p = if (useRtk) TrackPoint(pvt.time, st.latDeg, st.lonDeg, st.heightM, st.ns,
-                                       pvt.velEnu?.get(0), pvt.velEnu?.get(1))
+                                       pvt.velEnu?.get(0), pvt.velEnu?.get(1), st.stat)
                 else TrackPoint(pvt.time, pvt.latDeg, pvt.lonDeg, pvt.heightM, pvt.nsUsed,
                                 pvt.velEnu?.get(0), pvt.velEnu?.get(1))
         _trackSource.value = if (useRtk) "RTK " + RtkQuality.label(st.stat) else "Point position"
@@ -156,6 +156,8 @@ object ReceiverEngine {
             NativeSdr.nativeSetOption("el_mask", settings.elMaskDeg)
             NativeSdr.nativeSetOption("epoch", settings.pvtIntervalSec)
             NativeSdr.nativeSetOption("smooth", settings.codeSmoothSec)
+            NativeSdr.nativeSetOption("ekf", if (settings.pvtEkf) 1.0 else 0.0)
+            NativeSdr.nativeSetOption("slipchk", if (settings.pvtSlipCheck) 1.0 else 0.0)
             NativeSdr.nativeSetOption("b_pll", settings.pllBwHz)
             NativeSdr.nativeSetOption("b_fll_w", settings.fllWideHz)
             NativeSdr.nativeSetOption("b_fll_n", settings.fllNarrowHz)
@@ -206,6 +208,10 @@ object ReceiverEngine {
             val (types, paths) = outputs(ctx, settings)
             // RF channel of each signal from the LO of each channel in the conf file
             val los = if (conf.isNotEmpty()) Signals.confLo(File(conf).readText()) else emptyList()
+            // group delay of each IF filter removed from the pseudoranges (L1-L2 code bias of the conf)
+            val fbw = if (conf.isNotEmpty()) Signals.confFbw(File(conf).readText()) else emptyList()
+            NativeSdr.nativeSetOption("fbw1", (fbw.getOrNull(0) ?: -1).toDouble())
+            NativeSdr.nativeSetOption("fbw2", (fbw.getOrNull(1) ?: -1).toDouble())
             val rfch = if (los.isNotEmpty() && !settings.extraOpt.contains("-RFCH"))
                            Signals.rfchOptions(settings.signals, los) else ""
             lastRfchInfo = if (los.isEmpty()) "" else los.mapIndexed { i, lo ->

@@ -1,0 +1,1 @@
+FI +0 Hz ; G10: Doppler -154.5 Hz (signe +1), code 20041 éch ; |P| moyen 4379, erreur PLL 10.7° rms

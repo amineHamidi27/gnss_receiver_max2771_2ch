@@ -203,7 +203,7 @@ fun MapScreen(vm: MainViewModel) {
                         Text(if (follow) "Follow" else "Free")
                     }
                     OutlinedButton(onClick = {
-                        val next = if (minSats >= 8) 4 else minSats + 1
+                        val next = if (minSats >= 12) 4 else minSats + 1   // 3 systems: 10-12 sats are common
                         vm.updateSettings { it.copy(mapMinSats = next) }
                     }) { Text("≥$minSats sats") }
                     OutlinedButton(onClick = { vm.clearTrack() }) { Text("Clear") }

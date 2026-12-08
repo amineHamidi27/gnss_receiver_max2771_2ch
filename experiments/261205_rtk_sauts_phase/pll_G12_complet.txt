@@ -1,0 +1,9 @@
+G12: Doppler +2129.9 Hz (signe +1), code 20135 éch ; |P| moyen 7276, erreur PLL 8.4° rms
+Traceback (most recent call last):
+  File "/home/amine/Desktop/gnss_receiver_max2771/experiments/261205_rtk_sauts_phase/pll_commun.py", line 141, in <module>
+    main()
+    ~~~~^^
+  File "/home/amine/Desktop/gnss_receiver_max2771/experiments/261205_rtk_sauts_phase/pll_commun.py", line 120, in main
+    off = C[~np.eye(len(names), dtype=bool)]
+          ~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+IndexError: too many indices for array: array is 0-dimensional, but 2 were indexed

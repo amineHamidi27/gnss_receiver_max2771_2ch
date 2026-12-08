@@ -86,6 +86,10 @@ linux_app/*/build/
 
 # --- Positions personnelles (coordonnees absolues) : jamais sur GitHub ---
 data/acq_*/
+data/exp_*/
+data/lab_*/
+data/rtk_live/
+rtkrcv.nav
 projet_m2/**/*.nmea
 projet_m2/**/pocket_trk*.log
 projet_m2/**/*_console.txt
@@ -94,3 +98,21 @@ projet_m2/**/gnss_sdr_console.log
 
 # --- Cours du prof (en ligne : http://jmfriedt.free.fr/projetM1_FX2LP_N.pdf) ---
 projet_m2/**/projetM1_FX2LP_*.pdf
+
+# --- 261208 : rien de data/ sur GitHub (positions dans .pos/.obs/.log/.rtcm3) ---
+data/*
+!data/raw/
+!data/processed/
+experiments/261205_dehors/trk_tcxo.log
+desktop_linux/.gradle/
+# articles de revues : droits d'auteur
+articles/*.pdf
+
+# --- 261208 : rien de data/ sur GitHub (positions dans .pos/.obs/.log/.rtcm3) ---
+data/*
+!data/raw/
+!data/processed/
+experiments/261205_dehors/trk_tcxo.log
+desktop_linux/.gradle/
+# articles de revues : droits d'auteur
+articles/*.pdf

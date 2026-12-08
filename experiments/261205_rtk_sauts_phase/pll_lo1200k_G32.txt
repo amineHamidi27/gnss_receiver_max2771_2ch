@@ -1,0 +1,1 @@
+FI -180000 Hz ; G32: Doppler +2297.9 Hz (signe +1), code 5165 éch ; |P| moyen 5842, erreur PLL 6.8° rms

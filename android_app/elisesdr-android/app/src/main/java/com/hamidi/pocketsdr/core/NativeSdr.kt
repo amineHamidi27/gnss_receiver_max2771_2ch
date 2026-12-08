@@ -91,11 +91,15 @@ object NativeSdr {
      * call and fills [meta] (7 doubles per burst: input sample index of output sample 0,
      * output rate, centre Hz from the LO, SNR dB, duration ms, offset in [iq], samples) and
      * [iq] (interleaved I/Q at ~150 kS/s); returns the number of bursts, -1 if not running.
+     * Two antennas (PDOA): [nativeIrdSetPair] (after [nativeIrdStart]) names a second RF channel on the
+     * same LO, extracted on the same samples with the same downmix and filter into [iq2] (same offsets;
+     * zeros for a burst without pair samples). [iq2] may be null.
      * [nativeIrdStats]: [frames, detected, extracted, dropped, gaps, fs, nfft, open tracks,
      * samples written].
      */
     @JvmStatic external fun nativeIrdStart(ch: Int, lo: Double, flo: Double, fhi: Double): Boolean
-    @JvmStatic external fun nativeIrdPoll(meta: DoubleArray, iq: FloatArray): Int
+    @JvmStatic external fun nativeIrdPoll(meta: DoubleArray, iq: FloatArray, iq2: FloatArray?): Int
+    @JvmStatic external fun nativeIrdSetPair(ch2: Int): Boolean
     @JvmStatic external fun nativeIrdStats(): DoubleArray
     @JvmStatic external fun nativeIrdStop()
 
@@ -135,6 +139,18 @@ object NativeSdr {
         mode: Int, armode: Int, nf: Int, ratio: Double, navsys: Int, elmask: Double,
         baseFromRtcm: Boolean, baseLat: Double, baseLon: Double, baseH: Double, posPath: String,
     )
+    /** Experimental per-satellite GPS L2 phase correction "G05=-0.35,G14=0.27,..." (cycles), "" = off. */
+    @JvmStatic external fun nativeRtkL2Corr(table: String)
+    /** Rover L2 antenna offset E, N, U in metres relative to the L1 antenna (0,0,0 = one antenna). */
+    @JvmStatic external fun nativeRtkL2AntOffset(e: Double, n: Double, u: Double)
+    /** TDCP cycle-slip detector on the rover observations (off by default). thr in metres (<= 0: 0.05), mode 0 greedy / 1 consensus. */
+    @JvmStatic external fun nativeRtkTdcp(on: Int, thr: Double, mode: Int)
+    /** No FIX output during the first `sec` seconds after nativeRtkStart (0 = off). */
+    @JvmStatic external fun nativeRtkFixGuard(sec: Double)
+    /** C/N0 weighting of the rover code: k (m^2 at snr0 dB-Hz) for L1 and L2; on = 0: off. */
+    @JvmStatic external fun nativeRtkCn0Weight(on: Int, kc1: Double, kc2: Double, snr0: Double)
+    /** No FIX with fewer than n double-difference ambiguities (0 = off). */
+    @JvmStatic external fun nativeRtkMinAmb(n: Int)
     @JvmStatic external fun nativeRtkStart()
     @JvmStatic external fun nativeRtkStop()
     /** Base station RTCM3 bytes received from the NTRIP caster. */
