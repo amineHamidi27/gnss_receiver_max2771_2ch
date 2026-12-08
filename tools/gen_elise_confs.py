@@ -16,8 +16,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "software", "configs", "pocketsdr")
 APP = os.path.join(ROOT, "android_app", "elisesdr-android", "app", "src", "main", "assets", "conf")
 TEMPLATE = os.path.join(OUT, "pocket_board_L1L2_24MHz.conf")
-# Générées dans OUT mais pas copiées dans l'appli (EliseSDR = GNSS + RTK seulement)
-APP_SKIP = {"elise_IRIDIUM_24MHz", "elise_IRIDIUM_12MHz", "elise_IRIDIUM2_24MHz", "elise_INMARSAT_24MHz", "elise_L1_INMARSAT_CH2_24MHz"}
+# Générées dans OUT mais pas copiées dans l'appli. Vide depuis le 261208 : les confs Iridium (QDG, PDOA)
+# et Inmarsat sont dans l'appli, qui a maintenant ses écrans Iridium et Inmarsat.
+APP_SKIP = set()
 FBW_MHZ = {0: 2.5, 1: 8.7, 2: 4.2, 3: 23.4, 4: 36.0, 7: 16.4}
 REFDIV_FS = {3: 24, 2: 12}           # REFDIV -> F_ADC (MHz)
 FX2 = 24.007949e6                    # 2e horloge vue en raies (quartz du FX2, +331 ppm)
