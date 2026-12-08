@@ -104,8 +104,25 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
         target_compile_options(pocketsdr PRIVATE -march=armv8.2-a+dotprod)
     endif()
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT ANDROID)
-    target_compile_definitions(pocketsdr PUBLIC AVX2)
-    target_compile_options(pocketsdr PRIVATE -mavx2 -mfma)
+    # AVX2 only if the build machine supports it: the desktop library is built and
+    # run on the same PC. Older CPUs (e.g. Ivy Bridge i5-3610ME, AVX without AVX2)
+    # crash with SIGILL in sdr_func_init otherwise. Override with -DPOCKETSDR_AVX2=ON/OFF.
+    if(NOT DEFINED POCKETSDR_AVX2)
+        include(CheckCSourceRuns)
+        check_c_source_runs("
+            int main(void) {
+                __builtin_cpu_init();
+                return (__builtin_cpu_supports(\"avx2\") && __builtin_cpu_supports(\"fma\")) ? 0 : 1;
+            }" HOST_HAS_AVX2)
+        set(POCKETSDR_AVX2 ${HOST_HAS_AVX2})
+    endif()
+    if(POCKETSDR_AVX2)
+        message(STATUS "pocketsdr: AVX2 kernels enabled")
+        target_compile_definitions(pocketsdr PUBLIC AVX2)
+        target_compile_options(pocketsdr PRIVATE -mavx2 -mfma)
+    else()
+        message(STATUS "pocketsdr: no AVX2 on this CPU, generic C kernels")
+    endif()
 endif()
 
 # ---- JNI bridge -------------------------------------------------------------
