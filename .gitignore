@@ -117,3 +117,4 @@ desktop_linux/.gradle/
 # articles de revues : droits d'auteur
 articles/*.pdf
 .claude/agents/
+CLAUDE.md
