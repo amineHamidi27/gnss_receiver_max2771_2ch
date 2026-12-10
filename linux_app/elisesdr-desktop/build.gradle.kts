@@ -11,9 +11,9 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
-    kotlin("jvm") version "2.0.20"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.20"
-    id("org.jetbrains.compose") version "1.7.0"
+    kotlin("jvm") version "2.4.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    id("org.jetbrains.compose") version "1.12.0"
 }
 
 group = "com.hamidi.elisesdr"
@@ -40,14 +40,13 @@ val generateBuildConfig by tasks.registering {
             |    const val VERSION_NAME = "$v (Linux)"
             |    const val APPLICATION_ID = "com.hamidi.elisesdr"
             |    const val DEBUG = false
-            |    const val IRIDIUM_VOICE = true      // Iridium voice (libir77voice.so, osmo-ir77, AGPL-3.0)
             |}
             |""".trimMargin())
     }
 }
 
 kotlin {
-    jvmToolchain(17)
+    jvmToolchain(25)
     sourceSets["main"].kotlin.apply {
         srcDir(generateBuildConfig)
         srcDir(androidSrc)
@@ -88,17 +87,17 @@ tasks.withType<Test>().configureEach {
 // ---- native engine: libpocketsdr_jni.so from the Android CMake project ------------------
 val buildNative by tasks.registering(Exec::class) {
     group = "build"
-    description = "Builds libpocketsdr_jni.so (Pocket SDR + RTKLIB + JNI) and libir77voice.so (Iridium voice) for Linux x86_64"
+    description = "Builds libpocketsdr_jni.so (Pocket SDR + RTKLIB + JNI) for Linux x86_64"
     val src = androidApp.resolve("cpp")
     inputs.dir(src)
-    outputs.files(nativeDir.resolve("libpocketsdr_jni.so"), nativeDir.resolve("libir77voice.so"))
+    outputs.files(nativeDir.resolve("libpocketsdr_jni.so"))
     doFirst { nativeDir.mkdirs() }
     workingDir(nativeDir)
-    environment("JAVA_HOME", javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+    environment("JAVA_HOME", javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
         .get().metadata.installationPath.asFile.absolutePath)
     commandLine("sh", "-c",
         "cmake -S '$src' -B . -DCMAKE_BUILD_TYPE=Release > cmake.log && " +
-        "make -j\$(nproc) pocketsdr_jni ir77voice > make.log")
+        "make -j\$(nproc) pocketsdr_jni > make.log")
 }
 
 // Resources shipped with the packaged app: Pocket SDR configs + firmware (common) and the
@@ -108,12 +107,15 @@ val stageAppResources by tasks.registering(Sync::class) {
     dependsOn(buildNative)
     into(appResources)
     from(androidAssets) { into("common/assets") }
-    from(listOf(nativeDir.resolve("libpocketsdr_jni.so"), nativeDir.resolve("libir77voice.so"))) { into("linux-x64") }
+    from(nativeDir.resolve("libpocketsdr_jni.so")) { into("linux-x64") }
 }
 
 compose.desktop {
     application {
         mainClass = "com.hamidi.pocketsdr.desktop.MainKt"
+        // run / package with the toolchain JDK (25), not with the JVM that runs Gradle (may be a JRE or JDK 17)
+        javaHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
+            .get().metadata.installationPath.asFile.absolutePath
         // Native library location: resources directory of the installed app ($APPDIR/resources,
         // expanded by the jpackage launcher), the build directory for ./gradlew run
         val packaging = gradle.startParameter.taskNames.any { it.contains("package", ignoreCase = true) ||

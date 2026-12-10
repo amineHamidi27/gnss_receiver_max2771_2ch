@@ -127,6 +127,7 @@ Les sorties (NMEA, RTCM, journaux, `.pos`, GPX) vont dans le dossier `EliseSDR/`
 | La carte n'est pas détectée | câble de données, autre port USB (le hub doit fournir assez de courant pour la carte et les antennes), règle udev sous Linux |
 | Aucun satellite | antenne dehors, bonne voie (L1 sur CH1), bon fichier de configuration |
 | L'appli Linux ne trouve pas la carte | une seule appli peut l'utiliser à la fois : fermez `pocket_dump`, `pocket_trk` ou une autre EliseSDR |
+| L'appli Linux plante au *Start* (`SIGILL`, `Illegal instruction`, `hs_err_pid*.log` dans `sdr_func_init`) | processeur sans AVX2 (Intel avant Haswell 2013, AMD avant Excavator 2015) : vérifiez avec `grep -c avx2 /proc/cpuinfo` (0 = pas d'AVX2). Le `.deb` est compilé avec l'AVX2 : compilez depuis les sources (voir plus bas), le moteur détecte alors le processeur |
 
 ### Compiler l'appli soi-même
 
@@ -137,10 +138,22 @@ Les sorties (NMEA, RTCM, journaux, `.pos`, GPX) vont dans le dossier `EliseSDR/`
   ```
   Sans `keystore.properties`, l'APK est signé avec la clé de débogage. Il s'installe quand même,
   mais il ne peut pas remplacer un APK officiel déjà installé : désinstallez d'abord celui-ci.
-- **Linux** (JDK 17, `cmake`, `gcc`/`g++` ; libusb, RTKLIB et Pocket SDR sont fournis dans le dépôt) :
+- **Linux** (Java 17 ou plus pour lancer Gradle, `cmake`, `gcc`/`g++` ; libusb, RTKLIB et Pocket SDR sont fournis dans le dépôt).
+  Le JDK 25 qui compile l'appli (Kotlin 2.4, Compose Multiplatform 1.12, Gradle 9.7) est téléchargé
+  automatiquement par Gradle la première fois (connexion internet nécessaire) :
   ```bash
   linux_app/run-dev.sh            # lance l'appli depuis les sources
   linux_app/run-dev.sh package    # fabrique le .deb dans linux_app/
+  ```
+  Le moteur Pocket SDR n'utilise l'**AVX2** que si le processeur qui compile l'a. Sinon, il garde le
+  code C générique : plus lent, mais il marche aussi sur les anciens processeurs (testé sur un i5-3610ME).
+  Pour forcer ce choix, par exemple pour fabriquer un `.deb` destiné à d'autres PC (le réglage reste
+  dans le cache de CMake pour les compilations suivantes) :
+  ```bash
+  rm -rf linux_app/elisesdr-desktop/build/native
+  cmake -S android_app/elisesdr-android/app/src/main/cpp -B linux_app/elisesdr-desktop/build/native \
+        -DCMAKE_BUILD_TYPE=Release -DPOCKETSDR_AVX2=OFF
+  linux_app/run-dev.sh package
   ```
 
 Détails : [android_app/elisesdr-android/README.md](android_app/elisesdr-android/README.md) et

@@ -29,7 +29,9 @@ seule avec `cycfx2prog` ou `fxload` (à installer) ; la carte revient en `04B4:1
 
 ## Développer : modifier, tester, puis empaqueter
 
-Prérequis : JDK 17, `cmake`, `gcc`/`g++` (libusb, RTKLIB, Pocket SDR sont fournis).
+Prérequis : Java 17 ou plus pour lancer Gradle, `cmake`, `gcc`/`g++` (libusb, RTKLIB, Pocket SDR sont fournis).
+Le JDK 25 qui compile l'appli (Kotlin 2.4, Compose Multiplatform 1.12, Gradle 9.7) est téléchargé automatiquement
+par Gradle la première fois (connexion internet nécessaire) ; `run-dev.sh` choisit le Java qui lance Gradle.
 
 ```bash
 ./run-dev.sh             # lance l'appli depuis les sources (recompile seulement ce qui a changé)

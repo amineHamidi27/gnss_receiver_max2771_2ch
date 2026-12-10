@@ -10,6 +10,11 @@ pluginManagement {
     }
 }
 
+// downloads the JDK of jvmToolchain() when it is not installed (only JREs on this PC)
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
