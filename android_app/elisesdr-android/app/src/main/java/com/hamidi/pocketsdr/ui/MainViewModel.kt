@@ -192,17 +192,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Iridium ---------------------------------------------------------------
     val iridium: StateFlow<com.hamidi.pocketsdr.core.IridiumState> = com.hamidi.pocketsdr.core.IridiumEngine.state
     fun iridiumStart() {
-        // voice calls -> WAV files (only used when BuildConfig.IRIDIUM_VOICE)
-        com.hamidi.pocketsdr.core.VoiceAssembler.outputDir = getApplication<Application>().getExternalFilesDir("iridium")
         // real-time QDG: Iridium TLE (Celestrak, refreshed when older than 24 h) kept there too
         com.hamidi.pocketsdr.core.IridiumQdg.dir = getApplication<Application>().getExternalFilesDir("iridium")
         com.hamidi.pocketsdr.core.IridiumEngine.start()
     }
     val iridiumQdg: StateFlow<com.hamidi.pocketsdr.core.QdgState> = com.hamidi.pocketsdr.core.IridiumQdg.state
     fun iridiumReloadTle() = com.hamidi.pocketsdr.core.IridiumQdg.reloadTle()
+    /** Messaging channels in the Iridium geolocation (taken at the next Start). */
+    var iridiumMessaging: Boolean
+        get() = com.hamidi.pocketsdr.core.IridiumQdg.messaging
+        set(v) { com.hamidi.pocketsdr.core.IridiumQdg.messaging = v }
     fun iridiumStop() = com.hamidi.pocketsdr.core.IridiumEngine.stop()
     fun iridiumShowContent(on: Boolean) = com.hamidi.pocketsdr.core.IridiumEngine.setShowContent(on)
-    fun iridiumListenVoiceChannel(id: Int?) = com.hamidi.pocketsdr.core.IridiumEngine.listenVoiceChannel(id)
 
     // ---- Inmarsat L-band (carrier -> audio for JAERO) ----
     val inmarsat: StateFlow<com.hamidi.pocketsdr.core.InmarsatState> = com.hamidi.pocketsdr.core.InmarsatEngine.state

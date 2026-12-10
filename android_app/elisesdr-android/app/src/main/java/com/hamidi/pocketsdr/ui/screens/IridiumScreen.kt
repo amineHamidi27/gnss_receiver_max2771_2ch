@@ -117,7 +117,6 @@ fun IridiumScreen(vm: MainViewModel, onBack: () -> Unit) {
             if (ui.running || qdg.qdg != null) QdgPanel(qdg, vm)
 
             if (ui.running) DecodePanel(ui)
-            if (ui.voiceChannels.isNotEmpty()) VoiceChannelsPanel(ui, vm)
             if (ui.sats.isNotEmpty()) SatellitesPanel(ui)
             if (ui.ppmPoints > 0) ClockPanel(ui)
             if (ui.running) MessagesPanel(ui, vm)
@@ -235,52 +234,6 @@ fun IridiumScreen(vm: MainViewModel, onBack: () -> Unit) {
                  "Use pocket_board_IRIDIUM_24MHz.conf with a clear-sky L-band antenna.",
                  fontSize = 12.sp, color = Sdr.Muted, modifier = Modifier.padding(4.dp, 8.dp, 4.dp, 16.dp))
         }
-    }
-}
-
-@Composable
-private fun VoiceChannelsPanel(ui: IridiumState, vm: MainViewModel) {
-    SectionLabel("Canaux voix détectés", Modifier.padding(start = 4.dp))
-    Panel {
-        ui.voiceChannels.sortedBy { it.freqHz }.forEach { channel ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "CH ${channel.id} · %.3f MHz · %s".format(
-                            channel.freqHz / 1e6, if (channel.uplink) "UL" else "DL",
-                        ),
-                        fontSize = 13.sp,
-                        color = Sdr.Text,
-                    )
-                    Text(
-                        "${channel.bursts} rafales · ${channel.speechPercent}% parole",
-                        fontSize = 11.sp,
-                        color = Sdr.Muted,
-                    )
-                }
-                val selected = ui.listenVoiceChannelId == channel.id
-                Button(
-                    onClick = { vm.iridiumListenVoiceChannel(if (selected) null else channel.id) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selected) Sdr.Amber else Sdr.Panel,
-                        contentColor = if (selected) Sdr.OnAmber else Sdr.Text,
-                    ),
-                ) {
-                    Text(if (selected) "Arrêter" else "Écouter")
-                }
-            }
-        }
-        if (ui.voicePlaybackMessage.isNotEmpty())
-            Text(ui.voicePlaybackMessage, fontSize = 12.sp, color = Sdr.Muted)
-        Text(
-            "Les canaux sont séparés par fréquence et sens UL/DL. Des appels en créneaux TDMA différents peuvent encore partager une fréquence.",
-            fontSize = 11.sp,
-            color = Sdr.Muted,
-        )
     }
 }
 
@@ -607,10 +560,19 @@ private fun QdgPanel(q: QdgState, vm: MainViewModel) {
     SectionLabel("Géolocalisation QDG en temps réel (orbites TLE)", Modifier.padding(start = 4.dp))
     Panel {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            LabeledValue("Salves ring alert", "${q.bursts}")
+            LabeledValue(if (!q.running || q.messaging) "Salves simplex" else "Salves ring alert", "${q.bursts}")
             LabeledValue("Durée", "%.1f min".format(q.spanS / 60))
             LabeledValue("TLE", if (q.tleSats > 0) "${q.tleSats} sat." else "—")
             LabeledValue("Âge TLE", if (q.tleAgeH.isFinite()) "%.0f h".format(q.tleAgeH) else "—")
+        }
+        var messaging by remember { mutableStateOf(vm.iridiumMessaging) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (q.running) "Canaux de messagerie simplex : ${if (q.messaging) "oui" else "non"} (changer : Stop puis Start)"
+                 else "Canaux de messagerie simplex (en plus du ring alert)",
+                 fontSize = 13.sp, color = Sdr.TextSoft, modifier = Modifier.weight(1f))
+            Switch(checked = messaging, enabled = !q.running,
+                   onCheckedChange = { messaging = it; vm.iridiumMessaging = it })
         }
         if (q.message.isNotEmpty()) Text(q.message, fontSize = 12.sp, color = Sdr.Muted)
         if (q.tleMessage.isNotEmpty()) Text(q.tleMessage, fontSize = 11.sp, color = Sdr.Muted)
@@ -641,7 +603,8 @@ private fun QdgPanel(q: QdgState, vm: MainViewModel) {
         if (q.qdg != null) Text("Par calcul : ${q.usedQdg} salves (QDG), ${q.used2s} (2 étapes, > 13 dB) · " +
             "calcul %.1f s · heure : %s".format(q.solveMs / 1000.0, q.clockSource), fontSize = 11.sp, color = Sdr.Muted)
         Text("Les satellites Iridium (orbites TLE, SGP4) émettent, le récepteur est l'inconnue. Chaque salve du " +
-             "canal ring alert (1626,27 MHz) est compressée (spectre du préambule de 2,56 ms) ; toutes les 30 s, " +
+             "canal ring alert (1626,27 MHz) et, si l'option est cochée, des 4 canaux de messagerie simplex " +
+             "(1626,10 à 1626,23 MHz) est compressée (spectre du préambule de 2,56 ms) ; toutes les 30 s, " +
              "la QDG (somme sur les satellites, comme Pojani et al.) et la méthode en 2 étapes (fréquence de chaque " +
              "salve) cherchent la position et le décalage b du TCXO. L'erreur est calculée contre le fix GNSS du " +
              "récepteur ; la hauteur vient du réglage, sinon du GNSS. Il faut plusieurs satellites et ~10 min.",

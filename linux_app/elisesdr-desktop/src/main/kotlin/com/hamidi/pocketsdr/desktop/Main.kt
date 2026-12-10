@@ -102,7 +102,6 @@ fun main() = application {
         // "Open a config file…" on the Device screen: system file dialog
         LaunchedEffect(Unit) {
             com.hamidi.pocketsdr.core.AudioOut.open = { rate -> PulseAudioOut.open(rate) }
-            com.hamidi.pocketsdr.core.AudioOut.openSpeaker = { rate -> PulseAudioOut.openSpeaker(rate) }
             com.hamidi.pocketsdr.core.AudioOut.target = "PulseAudio sink \"${PulseAudioOut.SINK}\" (JAERO)"
             PlatformFiles.openConf = { onPicked ->
                 val d = FileDialog(window, "Open a Pocket SDR config (.conf)", FileDialog.LOAD)

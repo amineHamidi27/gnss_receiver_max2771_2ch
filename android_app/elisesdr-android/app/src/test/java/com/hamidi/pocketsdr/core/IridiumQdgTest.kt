@@ -284,4 +284,92 @@ class IridiumQdgTest {
             assertTrue("no UW: no estimate", IridiumQdg.fineFreqHz(iq, fs, f, Double.NaN).isNaN())
         }
     }
+
+    @Test fun burstLineHoldsWhatTheSolverNeeds() {
+        val b = QdgBurst(1765300000.1234, -41234.56, 18.25, intArrayOf(-1130, -1129, -1128), floatArrayOf(3.5f, 67.25f, 1e-3f),
+            -1129, -1350, -900, 36.62109375, doubleArrayOf(-41666.667, 0.0))
+        val l = IridiumQdg.burstLine(b, Double.NaN)
+        assertTrue(l.endsWith("}\n"))
+        assertTrue(l, l.startsWith("{\"t\":1765300000.1234,\"clock_off_s\":null,\"foa\":-41234.56,\"peak_db\":18.25,"))
+        assertTrue(l, l.contains("\"bin_hz\":36.621094,\"k_peak\":-1129,\"k_lo\":-1350,\"k_hi\":-900,"))
+        assertTrue(l, l.contains("\"ch\":[-41666.667,0.000],\"k\":[-1130,-1129,-1128],\"v\":[3.500,67.25,0.001000]}"))
+        assertTrue(!l.contains("lat") && !l.contains("lon"))
+    }
+
+    @Test fun simplexChannelPlan() {
+        // 1626.104167, 1626.145833, 1626.1875, 1626.229167 MHz and the ring alert (F_RA is rounded to 1 Hz: 0.3 Hz off)
+        val f = QdgCompress.SIMPLEX.map { QdgCompress.F_RA + it }
+        val ref = listOf(1626.1041667e6, 1626.1458333e6, 1626.1875e6, 1626.2291667e6, 1626.2708333e6)
+        for (i in ref.indices) assertEquals(ref[i], f[i], 1.0)
+        assertEquals(listOf(0.0), QdgCompress.candidates(-30e3, false).toList())
+        // -30 kHz from F_RA: ring alert with a -30 kHz Doppler or messaging channel 4 with +11.7 kHz
+        assertEquals(listOf(-QdgCompress.CH_HZ, 0.0), QdgCompress.candidates(-30e3, true).toList())
+        assertEquals(listOf(-4 * QdgCompress.CH_HZ), QdgCompress.candidates(-4 * QdgCompress.CH_HZ - 30e3, true).toList())
+        assertTrue(QdgCompress.accepts(QdgCompress.F_RA - 180e3, true))
+        assertTrue(!QdgCompress.accepts(QdgCompress.F_RA - 180e3, false))
+        assertTrue(!QdgCompress.accepts(QdgCompress.F_RA + 50e3, true))
+    }
+
+    /** Bursts spread over the 5 simplex channels (Doppler at each channel's carrier), channel unknown to the solver. */
+    @Test fun solverWithMessagingChannels() {
+        val f = tleFile()
+        assumeTrue("TLE file of the experiment not found", f != null)
+        val tles = Tle.parseAll(f!!.readText())
+        val lat = 45.0; val lon = 5.0; val h = 300.0; val bTrue = -154.0
+        val x = QdgSolver.llh2ecef(lat, lon, h)
+        val xn = sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])
+        val t0 = tles[0].epochUnix + 7200.0
+        val rnd = Random(11)
+        val binHz = fs / 4096
+        val c = 299792458.0
+        val obsMsg = ArrayList<QdgSolver.Obs>(); val obsRaOnly = ArrayList<QdgSolver.Obs>()
+        var k = 0; var ambiguous = 0
+        while (obsMsg.size < 1200) {
+            val t = t0 + k * 0.5
+            k++
+            val vis = tles.mapNotNull { s ->
+                val e = s.ecef(t)
+                val r = doubleArrayOf(e[0] - x[0], e[1] - x[1], e[2] - x[2])
+                val rho = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2])
+                if ((r[0] * x[0] + r[1] * x[1] + r[2] * x[2]) / (rho * xn) > sin(Math.toRadians(5.0)))
+                    (r[0] * e[3] + r[1] * e[4] + r[2] * e[5]) / rho else null           // range rate
+            }
+            if (vis.isEmpty()) continue
+            val oc = QdgCompress.SIMPLEX[rnd.nextInt(QdgCompress.SIMPLEX.size)]
+            val fm = oc - (QdgCompress.F_RA + oc) / c * vis[rnd.nextInt(vis.size)] + bTrue   // Hz from F_RA
+            val kp = (fm / binHz).roundToInt()
+            val ks = ArrayList<Int>(); val vs = ArrayList<Float>()
+            for (d in -10..10) {
+                val u = (d - (fm / binHz - kp)) / 10.7
+                val sinc = if (u == 0.0) 1.0 else sin(PI * u) / (PI * u)
+                val v = 1000.0 * sinc * sinc
+                if (v > 6.9) { ks += kp + d; vs += v.toFloat() }
+            }
+            val kn = kp - 437 + rnd.nextInt(875)                         // one noise bin, as solverFindsTheReceiver
+            if (kn !in ks) { ks += kn; vs += 8f }
+            val order = ks.indices.sortedBy { ks[it] }
+            val foa = fm + rnd.nextGaussian() * 10.0
+            val ch = QdgCompress.candidates(foa, true)
+            assertTrue("true channel among the candidates", ch.any { it == oc })
+            if (ch.size > 1) ambiguous++
+            fun burst(cand: DoubleArray) = QdgBurst(t, foa, 30.0,
+                IntArray(order.size) { ks[order[it]] }, FloatArray(order.size) { vs[order[it]] },
+                kp, kp - 437, kp + 437, binHz, cand)
+            val st = QdgSolver.states(tles, t, 46.5, 2.5)
+            obsMsg += QdgSolver.Obs(burst(ch), st)
+            obsRaOnly += QdgSolver.Obs(burst(QdgCompress.RA_ONLY), st)
+        }
+        val q = QdgSolver.solve(obsMsg, h, 46.5, 2.5, qdg = true)!!
+        val s = QdgSolver.solve(obsMsg, h, 46.5, 2.5, qdg = false)!!
+        val eq = QdgSolver.horizErr(q.lat, q.lon, lat, lon); val es = QdgSolver.horizErr(s.lat, s.lon, lat, lon)
+        val r2 = QdgSolver.solve(obsRaOnly, h, 46.5, 2.5, qdg = false)
+        val er = r2?.let { QdgSolver.horizErr(it.lat, it.lon, lat, lon) }
+        println("messaging channels: %d bursts (%d with 2 candidates) | QDG %.0f m b %+.0f Hz | two-step %.0f m b %+.0f Hz | same bursts, ring alert only: two-step %s".format(
+            obsMsg.size, ambiguous, eq, q.b, es, s.b, er?.let { "%.0f m".format(it) } ?: "no fix"))
+        assertTrue("most bursts are ambiguous", ambiguous > obsMsg.size / 2)
+        assertTrue("QDG error $eq m", eq < 500.0)
+        assertTrue("two-step error $es m", es < 500.0)
+        assertEquals(bTrue, q.b, 15.0)
+        assertEquals(bTrue, s.b, 15.0)
+    }
 }

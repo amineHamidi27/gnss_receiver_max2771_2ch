@@ -138,27 +138,3 @@ else()
     find_package(Threads REQUIRED)
     target_link_libraries(pocketsdr_jni PRIVATE Threads::Threads m)
 endif()
-
-# ---- Iridium voice (optional) -----------------------------------------------
-# libir77voice.so: osmo-ir77 AMBE vocoder (AGPL-3.0-or-later) + JNI for AmbeDecoder.kt.
-# Separate library so that it can be left out: -DIRIDIUM_VOICE=OFF (release builds can disable it,
-# see app/build.gradle.kts and README_voice.md). AMBE is DVSI-patented.
-option(IRIDIUM_VOICE "Build the Iridium AMBE vocoder (libir77voice)" ON)
-if(IRIDIUM_VOICE)
-    set(IR77 ${TP}/osmo-ir77/codec)
-    add_library(ir77voice SHARED
-        native-lib.cpp ir77_voice.c
-        ${IR77}/ambe.c ${IR77}/ecc.c ${IR77}/frame.c ${IR77}/math.c
-        ${IR77}/synth.c ${IR77}/tables.c ${IR77}/tone.c)
-    target_include_directories(ir77voice PRIVATE ${IR77} ${CMAKE_CURRENT_SOURCE_DIR})
-    set_source_files_properties(
-        ${IR77}/ambe.c ${IR77}/ecc.c ${IR77}/frame.c ${IR77}/math.c
-        ${IR77}/synth.c ${IR77}/tables.c ${IR77}/tone.c
-        PROPERTIES COMPILE_OPTIONS "-w")
-    if(ANDROID)
-        target_link_libraries(ir77voice PRIVATE m)
-    else()
-        target_include_directories(ir77voice PRIVATE ${JNI_INCLUDE_DIRS})
-        target_link_libraries(ir77voice PRIVATE m)
-    endif()
-endif()

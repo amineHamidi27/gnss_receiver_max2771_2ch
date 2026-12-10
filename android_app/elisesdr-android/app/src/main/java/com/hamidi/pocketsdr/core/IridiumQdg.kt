@@ -37,7 +37,8 @@ import kotlin.math.sqrt
  * swapped: the Iridium satellites (orbits from TLE) are the moving emitters, the receiver is the unknown.
  * Port of experiments/261205_geoloc_qdg (iri_bursts.py, iri_solve.py), fed by the bursts the native
  * detector already extracts:
- *  - every burst of the ring-alert channel (1626.270833 MHz, +-45 kHz of Doppler) is compressed: spectrum
+ *  - every burst of the simplex channels (ring alert 1626.270833 MHz and, since 2026-12-09, the 4 messaging
+ *    channels 1626.104-1626.229 MHz; +-45 kHz of Doppler) is compressed: spectrum
  *    of its 2.56 ms preamble (unmodulated carrier), bins above a CFAR threshold kept (QDG table), and the
  *    interpolated peak (FOA, for the two-step method);
  *  - every 30 s, both methods search position (lat, lon, height fixed) and receiver offset b, coarse to fine.
@@ -46,7 +47,7 @@ import kotlin.math.sqrt
  * at most MAX_SOLVE bursts per method and per solve (uniform subsampling).
  */
 
-/** One compressed ring-alert burst. Frequencies in Hz from F_RA. */
+/** One compressed simplex burst (ring alert or messaging channel). Frequencies in Hz from F_RA. */
 class QdgBurst(
     val t: Double,              // unix s (system clock) at the centre of the preamble frame
     val foa: Double,            // interpolated peak (two-step measurement)
@@ -56,6 +57,7 @@ class QdgBurst(
     val kPeak: Int,
     val kLo: Int, val kHi: Int, // band of the table (bins)
     val binHz: Double,
+    val ch: DoubleArray = QdgCompress.RA_ONLY,   // candidate simplex channels (Hz from F_RA), see QdgCompress.candidates
 )
 
 object QdgCompress {
@@ -69,11 +71,38 @@ object QdgCompress {
     private const val PFA_FRAME = 1e-2
     const val MAX_KEPT = 64
 
+    /** Channel spacing (Hz): 10 MHz / 240 frequency accesses (iridium-toolkit util.py, channel_width). */
+    const val CH_HZ = 1e7 / 240
+    /**
+     * Simplex channels from F_RA (Hz): the 4 messaging channels (1626.104, 1626.146, 1626.188, 1626.229 MHz:
+     * pager / IMS bursts, same satellites, same 2.56 ms preamble) and the ring alert (0).
+     */
+    val SIMPLEX = doubleArrayOf(-4 * CH_HZ, -3 * CH_HZ, -2 * CH_HZ, -CH_HZ, 0.0)
+    val RA_ONLY = doubleArrayOf(0.0)
+    /** Doppler (+-36 kHz) + receiver offset: a channel is a candidate when the burst is within this of it. */
+    const val CAND_HZ = 38e3
+
+    /**
+     * Candidate channels of a burst at [foa] Hz from F_RA. The spacing (41.7 kHz) is smaller than the Doppler
+     * span (72 kHz): most bursts have 2 candidates, the solver keeps the one that fits (as it does for the
+     * satellites). [messaging] false: ring alert only (the bursts were all taken as ring alert before 2026-12-09).
+     */
+    fun candidates(foa: Double, messaging: Boolean): DoubleArray {
+        if (!messaging) return RA_ONLY
+        val c = SIMPLEX.filter { abs(foa - it) <= CAND_HZ }.toDoubleArray()
+        return if (c.isEmpty()) RA_ONLY else c
+    }
+
+    /** The detector burst centred at [fRf] (absolute Hz) may hold a simplex burst of the channels in use. */
+    fun accepts(fRf: Double, messaging: Boolean): Boolean =
+        fRf - F_RA <= DOP_WIN && fRf - F_RA >= (if (messaging) SIMPLEX[0] else 0.0) - DOP_WIN
+
     /**
      * Compress one burst: interleaved I/Q [iq] at [fs], baseband 0 = [fRf] (absolute Hz), first sample at
-     * unix time [t0]. Null when no frame has a tone above the frame threshold.
+     * unix time [t0]. Null when no frame has a tone above the frame threshold. [messaging]: candidate channels
+     * include the 4 messaging channels (else ring alert only).
      */
-    fun compress(iq: FloatArray, fs: Double, fRf: Double, t0: Double): QdgBurst? {
+    fun compress(iq: FloatArray, fs: Double, fRf: Double, t0: Double, messaging: Boolean = false): QdgBurst? {
         val n = iq.size / 2
         val w = (PRE_S * fs).roundToInt()
         val hop = max(1, w / 2)
@@ -124,7 +153,8 @@ object QdgCompress {
         val v = FloatArray(cand.size) { best[cand[it]].toFloat() }
         val foa = (jPk - kb + d) * binHz + fRf - F_RA
         val t = t0 + (bestStart + w / 2.0) / fs
-        return QdgBurst(t, foa, 10 * kotlin.math.log10(best[jPk]), k, v, jPk - kb + off, off - kb, off + kb, binHz)
+        return QdgBurst(t, foa, 10 * kotlin.math.log10(best[jPk]), k, v, jPk - kb + off, off - kb, off + kb, binHz,
+            candidates(foa, messaging))
     }
 
     private fun median(a: DoubleArray): Double { val s = a.copyOf(); s.sort(); return s[s.size / 2] }
@@ -166,6 +196,8 @@ object QdgSolver {
     private const val A_WGS = 6378137.0
     private const val E2 = 6.69437999014e-3
     const val THR2_DB = 13.0
+    /** Predictions per burst at most (visible satellites x candidate channels). */
+    private const val PRED_MAX = 256
 
     /** (grid half-size m, step m, b half-range Hz, b step Hz, table half-width Hz, two-step clip Hz). */
     private val LEVELS = arrayOf(
@@ -225,19 +257,13 @@ object QdgSolver {
         val t0 = use.minOf { it.burst.t }
         val bins = HashMap<Int, ArrayList<Double>>()
         val times = HashMap<Int, ArrayList<Double>>()
+        val buf = DoubleArray(PRED_MAX)
         for (o in use) {
-            val pv = o.pv
             var best = Double.NaN; var raw = 0.0
-            var s = 0
-            while (s < pv.size) {
-                val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
-                val rho = sqrt(rx * rx + ry * ry + rz * rz)
-                if ((rx * x[0] + ry * x[1] + rz * x[2]) / (rho * xn) > 0.0) {
-                    val fd = -QdgCompress.F_RA / C * (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
-                    val r = o.burst.foa - fd - b
-                    if (best.isNaN() || abs(r - o.fOff) < abs(best)) { best = r - o.fOff; raw = r }
-                }
-                s += 6
+            val np = predict(o, x, x[0] / xn, x[1] / xn, x[2] / xn, 0.0, buf)
+            for (i in 0 until np) {
+                val r = o.burst.foa - buf[i] - b
+                if (best.isNaN() || abs(r - o.fOff) < abs(best)) { best = r - o.fOff; raw = r }
             }
             if (best.isNaN() || abs(best) > tol) continue
             val k = floor((o.burst.t - t0) / binS).toInt()
@@ -276,6 +302,12 @@ object QdgSolver {
 
     /** Dilated table of one burst (max over +-w bins) over [lo, hi] bins, and its noise mean mu. */
     private class Table(val lo: Int, val d: FloatArray, val mu: Double, val w: Int) {
+        /** [f] Hz from F_RA falls inside the burst's band (where the table has data). */
+        fun inBand(f: Double, inv: Double): Boolean {
+            if (w > 0) { val idx = Math.round(f * inv).toInt() - lo; return idx >= 0 && idx < d.size }
+            val i = floor(f * inv - lo).toInt()
+            return i >= 0 && i + 1 < d.size                       // same bounds as at()
+        }
         /** Value at [f] Hz from F_RA: nearest bin, or linear interpolation when w = 0. */
         fun at(f: Double, inv: Double): Double {
             if (w > 0) {
@@ -316,12 +348,11 @@ object QdgSolver {
         val use = if (qdg) obs else obs.filter { it.burst.peakDb > THR2_DB }
         if (use.isEmpty()) return null
         val sinMask = sin(Math.toRadians(elMaskDeg))
-        val fK = -QdgCompress.F_RA / C
         var latC = lat0; var lonC = lon0; var b = 0.0
         var bestCost = 0.0
         val K = use.size
         val tables = HashMap<Int, Array<Table>>()
-        val fdBuf = DoubleArray(64)
+        val fdBuf = DoubleArray(PRED_MAX)
         var coarse: FloatArray? = null; var coarseN = 0; var coarseHalf = 0.0
         for ((li, lv) in LEVELS.withIndex()) {
             val half = lv[0]; val step = lv[1]; val bh = lv[2]; val bs = lv[3]; val wHz = lv[4]; val tau = lv[5]
@@ -344,23 +375,18 @@ object QdgSolver {
                 val ux = x[0] / xn; val uy = x[1] / xn; val uz = x[2] / xn
                 java.util.Arrays.fill(row, 0.0)
                 for (kk in 0 until K) {
-                    val o = use[kk]; val pv = o.pv
-                    var ns = 0
-                    var s = 0
-                    while (s < pv.size) {
-                        val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
-                        val rho = sqrt(rx * rx + ry * ry + rz * rz)
-                        if ((rx * ux + ry * uy + rz * uz) / rho > sinMask && ns < fdBuf.size) {
-                            fdBuf[ns++] = fK * (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
-                        }
-                        s += 6
-                    }
+                    val o = use[kk]
+                    val ns = predict(o, x, ux, uy, uz, sinMask, fdBuf)
                     if (qdg && sumOverSats) {
                         val t = tab!![kk]
                         val inv = 1.0 / o.burst.binHz
-                        for (si in 0 until ns) {
-                            val fd = fdBuf[si]
-                            for (j in 0 until nB) row[j] += t.at(fd + bl[j] + o.fOff, inv) - t.mu
+                        if (o.burst.ch.size > 1) {
+                            for (j in 0 until nB) row[j] += bestHypothesis(t, inv, fdBuf, ns, bl[j] + o.fOff)
+                        } else {
+                            for (si in 0 until ns) {
+                                val fd = fdBuf[si]
+                                for (j in 0 until nB) row[j] += t.at(fd + bl[j] + o.fOff, inv) - t.mu
+                            }
                         }
                     } else if (qdg) {
                         // association by max: burst k was sent by one satellite, the one that fits best
@@ -412,7 +438,7 @@ object QdgSolver {
         val tabs = Array(obs.size) { table(obs[it].burst, 0) }
         val step = 2 * halfM / (n - 1)
         val cosLat = cos(Math.toRadians(latC))
-        val fK = -QdgCompress.F_RA / C
+        val buf = DoubleArray(PRED_MAX)
         val out = FloatArray(n * n)
         for (gi in 0 until n) {
             if (cancelled()) return null
@@ -423,22 +449,57 @@ object QdgSolver {
                 val xn = sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])
                 var cost = 0.0
                 for (k in obs.indices) {
-                    val pv = obs[k].pv; val t = tabs[k]; val inv = 1.0 / obs[k].burst.binHz
-                    var s = 0
-                    while (s < pv.size) {
-                        val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
-                        val rho = sqrt(rx * rx + ry * ry + rz * rz)
-                        if ((rx * x[0] + ry * x[1] + rz * x[2]) / (rho * xn) > 0.0) {
-                            val fd = fK * (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
-                            cost += t.at(fd + b + obs[k].fOff, inv) - t.mu
-                        }
-                        s += 6
-                    }
+                    val o = obs[k]; val t = tabs[k]; val inv = 1.0 / o.burst.binHz
+                    val np = predict(o, x, x[0] / xn, x[1] / xn, x[2] / xn, 0.0, buf)
+                    if (o.burst.ch.size > 1) cost += bestHypothesis(t, inv, buf, np, b + o.fOff)
+                    else for (i in 0 until np) cost += t.at(buf[i] + b + o.fOff, inv) - t.mu
                 }
                 out[gi * n + gj] = cost.toFloat()
             }
         }
         return out
+    }
+
+    /**
+     * Burst frequencies (Hz from F_RA, before b and fOff) predicted at receiver [x] (ECEF; [ux], [uy], [uz] its
+     * unit vector) for every satellite of [o] above [sinMask] and every candidate channel of the burst: channel
+     * offset + Doppler at that channel's carrier. Written to [out] (prediction of candidate c of the i-th visible
+     * satellite at i * nc + c, nc = number of candidates); returns the count.
+     */
+    internal fun predict(o: Obs, x: DoubleArray, ux: Double, uy: Double, uz: Double, sinMask: Double,
+                         out: DoubleArray): Int {
+        val pv = o.pv; val ch = o.burst.ch
+        var n = 0; var s = 0
+        while (s < pv.size) {
+            val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
+            val rho = sqrt(rx * rx + ry * ry + rz * rz)
+            if ((rx * ux + ry * uy + rz * uz) / rho > sinMask) {
+                if (n + ch.size > out.size) return n
+                val rr = (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
+                for (oc in ch) out[n++] = oc - (QdgCompress.F_RA + oc) / C * rr
+            }
+            s += 6
+        }
+        return n
+    }
+
+    /**
+     * QDG term of a burst with several candidate channels: the best (satellite, channel) hypothesis only,
+     * max over the predictions inside the burst's band of (table - mu), -mu when none is in band (the
+     * value a one-channel burst gets out of band: at() = 0), so leaving the band is never rewarded. Summing all
+     * hypotheses (as for the satellites of a one-channel burst) adds the wrong channel's score: on the
+     * 2026-12-09 session (messaging on) the global QDG search peaked 80-120 km away at every solve.
+     * [pred]: [np] predictions (Hz from F_RA), [off]: b + fOff.
+     */
+    private fun bestHypothesis(t: Table, inv: Double, pred: DoubleArray, np: Int, off: Double): Double {
+        var best = Double.NEGATIVE_INFINITY
+        for (i in 0 until np) {
+            val f = pred[i] + off
+            if (!t.inBand(f, inv)) continue
+            val v = t.at(f, inv) - t.mu
+            if (v > best) best = v
+        }
+        return if (best == Double.NEGATIVE_INFINITY) -t.mu else best
     }
 
     /**
@@ -478,20 +539,16 @@ object QdgSolver {
         val x = llh2ecef(lat, lon, h)
         val xn = sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])
         var cost = 0.0
+        val buf = DoubleArray(PRED_MAX)
         for (o in obs) {
             val t = table(o.burst, w)
-            val pv = o.pv
-            var s = 0
+            val inv = 1.0 / o.burst.binHz
             var m = 0.0
-            while (s < pv.size) {
-                val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
-                val rho = sqrt(rx * rx + ry * ry + rz * rz)
-                if ((rx * x[0] + ry * x[1] + rz * x[2]) / (rho * xn) > 0.0) {
-                    val fd = -QdgCompress.F_RA / C * (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
-                    val dv = t.at(fd + b + o.fOff, 1.0 / o.burst.binHz)
-                    if (sumOverSats) cost += dv - t.mu else if (dv > m) m = dv
-                }
-                s += 6
+            val np = predict(o, x, x[0] / xn, x[1] / xn, x[2] / xn, 0.0, buf)
+            if (sumOverSats && o.burst.ch.size > 1) { cost += bestHypothesis(t, inv, buf, np, b + o.fOff); continue }
+            for (i in 0 until np) {
+                val dv = t.at(buf[i] + b + o.fOff, inv)
+                if (sumOverSats) cost += dv - t.mu else if (dv > m) m = dv
             }
             if (!sumOverSats) cost += m
         }
@@ -504,20 +561,10 @@ object QdgSolver {
         val x = llh2ecef(lat, lon, h)
         val xn = sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])
         var ok = 0
+        val buf = DoubleArray(PRED_MAX)
         for (o in use) {
-            val pv = o.pv
-            var s = 0
-            var hit = false
-            while (s < pv.size && !hit) {
-                val rx = pv[s] - x[0]; val ry = pv[s + 1] - x[1]; val rz = pv[s + 2] - x[2]
-                val rho = sqrt(rx * rx + ry * ry + rz * rz)
-                if ((rx * x[0] + ry * x[1] + rz * x[2]) / (rho * xn) > sinMask) {
-                    val fd = -QdgCompress.F_RA / C * (rx * pv[s + 3] + ry * pv[s + 4] + rz * pv[s + 5]) / rho
-                    if (abs(o.burst.foa - fd - b - o.fOff) < tol) hit = true
-                }
-                s += 6
-            }
-            if (hit) ok++
+            val np = predict(o, x, x[0] / xn, x[1] / xn, x[2] / xn, sinMask, buf)
+            if ((0 until np).any { abs(o.burst.foa - buf[it] - b - o.fOff) < tol }) ok++
         }
         return ok.toDouble() / use.size
     }
@@ -609,9 +656,10 @@ data class QdgState(
     val mapFine: QdgMap? = null,
     val hasRef: Boolean = false,
     val message: String = "",
+    val messaging: Boolean = true,            // messaging channels used in this session
 )
 
-/** Real-time engine: collects ring-alert bursts from IridiumEngine, solves every SOLVE_S seconds. */
+/** Real-time engine: collects simplex bursts from IridiumEngine, solves every SOLVE_S seconds. */
 object IridiumQdg {
     // Supplemental GP (Celestrak, from the Iridium operator's ephemerides) first: with the public GP the Doppler
     // behaved as if the satellites were ~50 ms (~400 m) late along track (2026-12-06, 245 IRA frames against
@@ -636,6 +684,12 @@ object IridiumQdg {
     /** Folder of the TLE file (set by the platform before start). */
     @Volatile var dir: File? = null
     @Volatile private var heightM = -1.0
+    /**
+     * Use the 4 simplex messaging channels as well as the ring alert (2026-12-09). Read at [start]: one value
+     * per session, written in the error log ("messaging") so that sessions can be compared.
+     */
+    @Volatile var messaging = true
+    @Volatile private var sessionMessaging = true
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     // one thread at most for the heavy search: the demodulators keep the others
@@ -644,7 +698,9 @@ object IridiumQdg {
     private val _state = MutableStateFlow(QdgState())
     val state: StateFlow<QdgState> = _state.asStateFlow()
 
-    private class Raw(val iq: FloatArray, val fs: Double, val fRf: Double, val t0: Double, val session: Int)
+    // messaging: value of the session that accepted the burst (accepts and compress agree across a restart)
+    private class Raw(val iq: FloatArray, val fs: Double, val fRf: Double, val t0: Double, val session: Int,
+                      val messaging: Boolean)
     @Volatile private var input: Channel<Raw>? = null
     @Volatile private var session = 0
     private val jobs = ArrayList<Job>()
@@ -720,6 +776,90 @@ object IridiumQdg {
         if (!ok) { runCatching { w.close() }; iraOut = null }        // disk full / IO error: stop logging
     }
 
+    // decoded IBC (broadcast, duplex band) frames: satellite, beam, burst frequency. Used offline to see which
+    // satellites the broadcast channels add to the ring alerts (more satellites -> more geometry for the fix).
+    private var ibcOut: java.io.BufferedWriter? = null
+
+    @Synchronized fun logIbc(ibc: IbcInfo, freqHz: Double, snrDb: Double, wallMs: Long, bchErrors: Int, clockOffS: Double) {
+        val w = ibcOut ?: return
+        if (!freqHz.isFinite()) return
+        fun num(v: Double, f: String) = if (v.isFinite()) f.format(java.util.Locale.US, v) else "null"
+        val ok = runCatching {
+            w.write("{\"wall_ms\":$wallMs,\"clock_off_s\":${num(clockOffS, "%.4f")}," +
+                "\"sat\":${ibc.satId ?: "null"},\"beam\":${ibc.beamId ?: "null"},\"bc_type\":${ibc.bcType}," +
+                "\"slot\":${ibc.slot ?: "null"},\"lbfc\":${ibc.iriTime ?: "null"},\"freq_hz\":${num(freqHz, "%.1f")}," +
+                "\"snr_db\":${num(snrDb, "%.1f")},\"bch_err\":$bchErrors}\n")
+            w.flush()
+        }.isSuccess
+        if (!ok) { runCatching { w.close() }; ibcOut = null }        // disk full / IO error: stop logging
+    }
+
+    // compressed simplex bursts, exactly what the solver gets, so that a session can be replayed offline with
+    // another solver (experiments/261209_iridium_session): no position in this file. The GNSS reference goes
+    // to prive/ref_*.jsonl (local subfolder, never to be shared) and the TLE used to tle_*.tle.
+    // Own lock (not the object monitor): a slow flush never blocks start()/stop() called from the UI thread.
+    // Lines may be out of time order (compression runs on several threads): the replay sorts by t.
+    private val logLock = Any()
+    private var burstOut: java.io.BufferedWriter? = null
+    private var refOut: java.io.BufferedWriter? = null
+    private var stamp: String? = null           // guarded by logLock, with the session it belongs to
+    private var stampSession = -1
+
+    /** One JSON line per compressed burst (frequencies in Hz from F_RA, t = system clock, unix s). */
+    internal fun burstLine(b: QdgBurst, clockOffS: Double): String {
+        fun num(v: Double, f: String) = if (v.isFinite()) f.format(java.util.Locale.US, v) else "null"
+        val sb = StringBuilder(64 * 14 + 256)
+        sb.append("{\"t\":").append(num(b.t, "%.4f")).append(",\"clock_off_s\":").append(num(clockOffS, "%.4f"))
+            .append(",\"foa\":").append(num(b.foa, "%.2f")).append(",\"peak_db\":").append(num(b.peakDb, "%.2f"))
+            .append(",\"bin_hz\":").append(num(b.binHz, "%.6f")).append(",\"k_peak\":").append(b.kPeak)
+            .append(",\"k_lo\":").append(b.kLo).append(",\"k_hi\":").append(b.kHi).append(",\"ch\":[")
+        b.ch.forEachIndexed { i, c -> if (i > 0) sb.append(','); sb.append(num(c, "%.3f")) }
+        sb.append("],\"k\":[")
+        b.k.forEachIndexed { i, k -> if (i > 0) sb.append(','); sb.append(k) }
+        sb.append("],\"v\":[")
+        b.v.forEachIndexed { i, v -> if (i > 0) sb.append(','); sb.append(num(v.toDouble(), "%.4g")) }
+        return sb.append("]}\n").toString()
+    }
+
+    private fun logBurst(ses: Int, b: QdgBurst, clockOffS: Double) {
+        synchronized(logLock) {
+            if (ses != stampSession) return
+            val w = burstOut ?: return
+            val ok = runCatching { w.write(burstLine(b, clockOffS)); w.flush() }.isSuccess
+            if (!ok) { runCatching { w.close() }; burstOut = null }      // disk full / IO error: stop logging
+        }
+    }
+
+    /** GNSS reference at each solve (local only: this file holds the receiver position). */
+    private fun logRef(ses: Int, wallMs: Long, p: PvtSolution, h: Double, clockOffS: Double) {
+        synchronized(logLock) {
+            if (ses != stampSession) return
+            val w = refOut ?: return
+            fun num(v: Double, f: String) = if (v.isFinite()) f.format(java.util.Locale.US, v) else "null"
+            val ok = runCatching {
+                w.write("{\"wall_ms\":$wallMs,\"stat\":${p.stat},\"lat\":${num(p.latDeg, "%.7f")}," +
+                    "\"lon\":${num(p.lonDeg, "%.7f")},\"h_gnss\":${num(p.heightM, "%.1f")},\"h_used\":${num(h, "%.1f")}," +
+                    "\"clock_off_s\":${num(clockOffS, "%.4f")},\"messaging\":$sessionMessaging}\n")
+                w.flush()
+            }.isSuccess
+            if (!ok) { runCatching { w.close() }; refOut = null }
+        }
+    }
+
+    /**
+     * Copy of the TLE text the session starts with (SupGP is overwritten every day and not archived by
+     * Celestrak). Written once per session: a later reloadTle() does not replace it (the first solves used it).
+     */
+    private fun saveSessionTle(ses: Int, text: String) {
+        synchronized(logLock) {
+            if (ses != stampSession) return
+            val d = dir ?: return
+            val s = stamp ?: return
+            val f = File(d, "tle_$s.tle")
+            if (!f.exists()) runCatching { f.writeText(text) }
+        }
+    }
+
     // one line per solution (every SOLVE_S s): error of the QDG and two-step fixes against the GNSS fix, in km
     // (north, east, horizontal), for the accuracy over a long session (experiments/261205_geoloc_qdg/qdg_err.py).
     // Only differences are written, never a position. The solution uses all the bursts since the start (up to
@@ -742,7 +882,7 @@ object IridiumQdg {
         }
         return "{\"wall_ms\":$wallMs,\"span_s\":${num(spanS, "%.0f")},\"bursts\":$bursts,\"used_qdg\":$usedQdg," +
             "\"used_2s\":$used2s,\"iridium_time\":$iridiumTime,\"gnss_stat\":${gnss?.stat ?: "null"}," +
-            "\"drift_pp_hz\":${num(driftHz, "%.1f")}," +
+            "\"drift_pp_hz\":${num(driftHz, "%.1f")},\"messaging\":$sessionMessaging," +
             part("qdg", qdg) + ",\"qdg_rejected_km\":${num(qdg?.rejectedKm, "%.1f")},\"qdg_refined\":${qdg?.refined ?: "null"}," +
             part("s2", twoStep) + "}\n"
     }
@@ -756,51 +896,75 @@ object IridiumQdg {
 
     @Synchronized fun start() {
         stop()
+        sessionMessaging = messaging
         session++
+        // one stamp for all the files of the session (pairing offline)
+        val s = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
         errFile = null
         errOut = dir?.let { d ->
             runCatching {
                 d.mkdirs()
-                val f = File(d, "qdg_err_%s.jsonl".format(java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())))
+                val f = File(d, "qdg_err_$s.jsonl")
                 f.bufferedWriter().also { errFile = f }
             }.getOrNull()
         }
         iraOut = dir?.let { d ->
             runCatching {
                 d.mkdirs()
-                val f = File(d, "ira_%s.jsonl".format(java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())))
+                val f = File(d, "ira_$s.jsonl")
                 iraFile = f
                 f.bufferedWriter()
             }.getOrNull()
         }
+        ibcOut = dir?.let { d ->
+            runCatching {
+                File(d, "ibc_$s.jsonl")
+                    .bufferedWriter()
+            }.getOrNull()
+        }
+        synchronized(logLock) {
+            stamp = s
+            stampSession = session
+            burstOut = dir?.let { d -> runCatching { File(d, "burst_$s.jsonl").bufferedWriter() }.getOrNull() }
+            refOut = dir?.let { d ->
+                runCatching { File(d, "prive").also { it.mkdirs() }.let { File(it, "ref_$s.jsonl") }.bufferedWriter() }.getOrNull() }
+        }
         synchronized(bursts) { bursts.clear() }
         t0Session = Double.NaN
-        _state.value = QdgState(running = true, message = "Chargement des orbites (TLE)…")
+        _state.value = QdgState(running = true, message = "Chargement des orbites (TLE)…", messaging = sessionMessaging)
         val ch = Channel<Raw>(256)
         input = ch
-        jobs += scope.launch { loadTle(force = false) }
+        val ses = session
+        jobs += scope.launch { loadTle(force = false, ses = ses) }
         jobs += scope.launch { for (r in ch) addRaw(r) }
         jobs += scope.launch { solveLoop() }
     }
 
     @Synchronized fun stop() {
         runCatching { iraOut?.close() }; iraOut = null
+        runCatching { ibcOut?.close() }; ibcOut = null
         runCatching { errOut?.close() }; errOut = null
+        synchronized(logLock) {
+            runCatching { burstOut?.close() }; burstOut = null
+            runCatching { refOut?.close() }; refOut = null
+            stamp = null; stampSession = -1
+        }
         input?.close(); input = null
         jobs.forEach { it.cancel() }; jobs.clear()
         _state.update { it.copy(running = false, solving = false) }
     }
 
-    fun reloadTle() { scope.launch { loadTle(force = true) } }
+    fun reloadTle() { val ses = session; scope.launch { loadTle(force = true, ses = ses) } }
 
-    /** Called by the detector for every extracted burst; keeps those of the ring-alert channel. */
+    /** Called by the detector for every extracted burst; keeps those of the simplex channels in use. */
     fun offer(iq: FloatArray, fs: Double, fRf: Double, wallMs: Long) {
-        if (abs(fRf - QdgCompress.F_RA) > QdgCompress.DOP_WIN) return
-        input?.trySend(Raw(iq, fs, fRf, wallMs / 1000.0, session))
+        val m = sessionMessaging
+        if (!QdgCompress.accepts(fRf, m)) return
+        input?.trySend(Raw(iq, fs, fRf, wallMs / 1000.0, session, m))
     }
 
     private fun addRaw(r: Raw) {
-        val b = runCatching { QdgCompress.compress(r.iq, r.fs, r.fRf, r.t0) }.getOrNull() ?: return
+        val b = runCatching { QdgCompress.compress(r.iq, r.fs, r.fRf, r.t0, r.messaging) }.getOrNull() ?: return
         synchronized(bursts) {
             if (r.session != session) return                      // burst of a previous session
             bursts += b
@@ -808,9 +972,10 @@ object IridiumQdg {
             if (t0Session.isNaN()) t0Session = b.t
             _state.update { it.copy(bursts = bursts.size, spanS = b.t - t0Session) }
         }
+        logBurst(r.session, b, IridiumEngine.state.value.clockOffsetMedianS)
     }
 
-    private suspend fun loadTle(force: Boolean) {
+    private suspend fun loadTle(force: Boolean, ses: Int) {
         // SupGP and the public GP fallback live in separate files: a GP file is never taken for SupGP, and while
         // only GP is cached the SupGP download is retried at every start
         val f = dir?.let { File(it, TLE_FILE) }
@@ -852,6 +1017,7 @@ object IridiumQdg {
         if (text == null && msg.isEmpty()) msg = "Pas de TLE : connexion internet nécessaire une fois"
         val list = text?.let { Tle.parseAll(it) } ?: emptyList()
         tles = list
+        if (list.isNotEmpty()) text?.let { saveSessionTle(ses, it) }
         if (age.isFinite() && age > 7 * 24) msg += " — TLE de plus de 7 jours : erreur de plusieurs km possible"
         _state.update { it.copy(tleSats = list.size, tleAgeH = age, tleMessage = msg,
             message = if (list.isEmpty()) msg else it.message.takeUnless { m -> m.startsWith("Chargement") } ?: "") }
@@ -867,7 +1033,7 @@ object IridiumQdg {
             val span = if (snap.size > 1) snap.last().t - snap.first().t else 0.0
             if (tl.isEmpty()) continue
             if (snap.size < MIN_BURSTS || span < MIN_SPAN_S) {
-                _state.update { it.copy(message = "En attente : ${snap.size} salves ring alert sur %.0f s (il en faut $MIN_BURSTS sur ${MIN_SPAN_S.toInt()} s)".format(span)) }
+                _state.update { it.copy(message = "En attente : ${snap.size} salves simplex sur %.0f s (il en faut $MIN_BURSTS sur ${MIN_SPAN_S.toInt()} s)".format(span)) }
                 continue
             }
             _state.update { it.copy(solving = true) }
@@ -883,6 +1049,7 @@ object IridiumQdg {
             val lat0 = pvt?.let { Math.round(it.latDeg / 5.0) * 5.0 } ?: DEFAULT_LAT
             val lon0 = pvt?.let { Math.round(it.lonDeg / 5.0) * 5.0 } ?: DEFAULT_LON
             val h = when { heightM >= 0 -> heightM; pvt != null -> pvt.heightM; else -> 200.0 }
+            pvt?.let { logRef(ses, t0, it, h, off) }
             fun pick(src: List<QdgBurst>): List<QdgBurst> =
                 if (src.size <= MAX_SOLVE) src else List(MAX_SOLVE) { src[(it.toLong() * src.size / MAX_SOLVE).toInt()] }
             val qdgB = pick(snap)

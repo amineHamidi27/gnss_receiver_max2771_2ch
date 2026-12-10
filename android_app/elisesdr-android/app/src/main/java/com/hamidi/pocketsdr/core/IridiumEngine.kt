@@ -4,7 +4,6 @@
 
 package com.hamidi.pocketsdr.core
 
-import com.hamidi.pocketsdr.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,19 +38,6 @@ data class IridiumMessageItem(
     val summary: String,
     val content: String,
 )
-
-/** Voice carrier discovered from decoded Iridium bursts. */
-data class IridiumVoiceChannelInfo(
-    val id: Int,
-    val uplink: Boolean,
-    val freqHz: Double,
-    val lastSeenMs: Long,
-    val bursts: Long,
-    val frames: Long,
-    val speechFrames: Long,
-) {
-    val speechPercent: Int get() = (100 * speechFrames / frames.coerceAtLeast(1)).toInt()
-}
 
 /** Continuous decoding counters. */
 data class IridiumDecodeStats(
@@ -106,9 +92,6 @@ data class IridiumState(
     val usbSpanS: Double = 0.0,
     val messages: List<IridiumMessageItem> = emptyList(),
     val showContent: Boolean = false,
-    val voiceChannels: List<IridiumVoiceChannelInfo> = emptyList(),
-    val listenVoiceChannelId: Int? = null,
-    val voicePlaybackMessage: String = "",
 )
 
 object IridiumEngine {
@@ -179,7 +162,6 @@ object IridiumEngine {
 
     fun stop() {
         jobs.forEach { it.cancel() }; jobs.clear()
-        sink?.stopPlayback()
         sink = null
         NativeSdr.nativeIrdStop()
         IridiumQdg.stop()
@@ -190,12 +172,6 @@ object IridiumEngine {
 
     /** Show the content of reassembled messages (session only, off at each start). */
     fun setShowContent(on: Boolean) = _state.update { it.copy(showContent = on) }
-
-    /** Select a detected voice carrier for live playback, or null to stop playback. */
-    fun listenVoiceChannel(id: Int?) {
-        _state.update { it.copy(listenVoiceChannelId = id, voicePlaybackMessage = "") }
-        sink?.syncPlayback()
-    }
 
     /** Set assumed receiver height for Doppler positioning (meters ASL). 0 = disabled. */
     fun setPositionHeight(heightM: Double) {
@@ -267,17 +243,9 @@ object IridiumEngine {
         private val satMap = IridiumSatMap()
         private val ppm = IridiumPpm()
         val usbRate = SampleRateMeter()
-        // voice -> WAV (osmo-ir77 vocoder); null when compiled out or the native lib is missing
-        private val voice = if (BuildConfig.IRIDIUM_VOICE && AmbeDecoder.available)
-            VoiceAssembler({ VoiceAssembler.outputDir }) else null
         private val perType = HashMap<IridiumMsgType, Long>()
         private val decoded = ArrayDeque<DemodResult>()
         private val messages = ArrayDeque<IridiumMessageItem>()
-        private val voiceChannels = ArrayList<IridiumVoiceChannelInfo>()
-        private var nextVoiceChannelId = 1
-        private var playbackChannelId: Int? = null
-        private var playbackSink: AudioSink? = null
-        private val playbackLock = Any()
         private var last: DemodResult? = null
         private var demodulated = 0L
         private var sbdCount = 0
@@ -326,6 +294,7 @@ object IridiumEngine {
                 }
                 IridiumQdg.logIra(it, d.freqHz, j.snrDb, e.wallMs, f.bchErrors, ppm.wallOffsetMedianS, fq, fine)
             }
+            f.ibc?.let { IridiumQdg.logIbc(it, d.freqHz, j.snrDb, e.wallMs, f.bchErrors, ppm.wallOffsetMedianS) }
             f.ida?.let { info ->
                 val pk = ida.add(e.t, e.freqHz, f.uplink, info) ?: return@let
                 val sm = sbd.add(e.t, e.wallMs, pk.second, pk.first) ?: return@let
@@ -334,27 +303,6 @@ object IridiumEngine {
                 AcarsDecoder.decode(sm)?.let { message(acarsItem(it)) }
             }
             f.ims?.let { ims -> pager.add(e.t, e.wallMs, ims)?.let { message(pagerItem(it)) } }
-            voice?.let { v ->
-                if (f.msgType == IridiumMsgType.VOICE && f.ambeFrames.isNotEmpty()) {
-                    val decodedBursts = f.ambeFrames.map { it to IridiumVoiceChannel.decodeFrames(it.hex) }
-                    val decodedFrames = decodedBursts.flatMap { it.second }
-                    val channel = voiceChannel(
-                        f.uplink,
-                        e.freqHz,
-                        e.wallMs,
-                        decodedFrames.count { it.ok && it.type == IridiumVoiceChannel.FrameType.SPEECH }.toLong(),
-                        decodedFrames.size.toLong(),
-                    )
-                    syncPlayback()
-                    for ((_, frames) in decodedBursts) {
-                        v.add(e.wallMs, frames.map { if (it.ok) it.packed else IridiumVoiceChannel.packBits(IridiumVoiceChannel.SILENCE_FRAME) },
-                            f.uplink, e.freqHz)
-                        if (_state.value.listenVoiceChannelId == channel.id) play(channel.id, frames)
-                    }
-                }
-                // every frame advances the clock, so a call closes even if no voice burst follows
-                v.flushIfGap(e.wallMs).forEach { message(it) }
-            }
             decoded.addLast(d.copy(constellation = emptyList()))
             while (decoded.size > DECODED_HISTORY) decoded.removeFirst()
             last = d
@@ -363,93 +311,6 @@ object IridiumEngine {
         private fun message(m: IridiumMessageItem) {
             messages.addFirst(m)
             while (messages.size > MESSAGES_HISTORY) messages.removeLast()
-        }
-
-        private fun voiceChannel(
-            uplink: Boolean,
-            freqHz: Double,
-            wallMs: Long,
-            speechFrames: Long,
-            frameCount: Long,
-        ): IridiumVoiceChannelInfo {
-            val index = voiceChannels.indexOfFirst {
-                it.uplink == uplink && abs(it.freqHz - freqHz) < VoiceAssembler.FREQ_TOL_HZ
-            }
-            val channel = if (index >= 0) {
-                voiceChannels[index].copy(
-                    freqHz = voiceChannels[index].freqHz * 0.8 + freqHz * 0.2,
-                    lastSeenMs = wallMs,
-                    bursts = voiceChannels[index].bursts + 1,
-                    frames = voiceChannels[index].frames + frameCount,
-                    speechFrames = voiceChannels[index].speechFrames + speechFrames,
-                ).also { voiceChannels[index] = it }
-            } else {
-                IridiumVoiceChannelInfo(nextVoiceChannelId++, uplink, freqHz, wallMs, 1, frameCount, speechFrames)
-                    .also { voiceChannels.add(it) }
-            }
-            voiceChannels.removeAll { wallMs - it.lastSeenMs > 60_000 }
-            while (voiceChannels.size > 32) voiceChannels.removeAt(0)
-            val selected = _state.value.listenVoiceChannelId
-            if (selected != null && voiceChannels.none { it.id == selected }) {
-                _state.update { it.copy(listenVoiceChannelId = null) }
-                syncPlayback()
-            }
-            return channel
-        }
-
-        fun syncPlayback() = synchronized(playbackLock) {
-            val selected = _state.value.listenVoiceChannelId
-            if (selected == playbackChannelId) return@synchronized
-            playbackSink?.close()
-            playbackSink = null
-            if (playbackChannelId != null) AmbeDecoder.stopStream()
-            playbackChannelId = selected
-            if (selected != null) {
-                val audio = AudioOut.speaker(VoiceAssembler.SAMPLE_RATE)
-                if (audio == null || !AmbeDecoder.startStream()) {
-                    audio?.close()
-                    playbackChannelId = null
-                    _state.update { it.copy(voicePlaybackMessage = "Sortie audio ou décodeur AMBE indisponible") }
-                } else {
-                    playbackSink = audio
-                    _state.update { it.copy(voicePlaybackMessage = "Écoute du canal sélectionné") }
-                }
-            } else {
-                _state.update { it.copy(voicePlaybackMessage = "") }
-            }
-        }
-
-        private fun play(channelId: Int, frames: List<IridiumVoiceChannel.VoiceFrame>) = synchronized(playbackLock) {
-            if (playbackChannelId != channelId || playbackSink == null) return@synchronized
-            val packed = frames.flatMap {
-                (if (it.ok) it.packed else IridiumVoiceChannel.packBits(IridiumVoiceChannel.SILENCE_FRAME)).asIterable()
-            }.toLongArray()
-            val pcm = AmbeDecoder.decodeStream(packed)
-            if (pcm.isEmpty()) {
-                _state.update { it.copy(voicePlaybackMessage = "Le décodeur AMBE n’a pas produit d’audio") }
-                return@synchronized
-            }
-            try {
-                playbackSink?.write(pcm)
-            } catch (e: IllegalStateException) {
-                playbackSink?.close()
-                playbackSink = null
-                AmbeDecoder.stopStream()
-                playbackChannelId = null
-                _state.update {
-                    it.copy(
-                        listenVoiceChannelId = null,
-                        voicePlaybackMessage = "Erreur audio : ${e.message ?: "lecture impossible"}",
-                    )
-                }
-            }
-        }
-
-        fun stopPlayback() = synchronized(playbackLock) {
-            playbackSink?.close()
-            playbackSink = null
-            if (playbackChannelId != null) AmbeDecoder.stopStream()
-            playbackChannelId = null
         }
 
         @Synchronized fun publish() {
@@ -473,7 +334,6 @@ object IridiumEngine {
                     ppm = ppm.ppm(), ppmPoints = ppm.count, ppmSpanS = ppm.spanS, clockOffsetS = ppm.wallOffsetS, clockOffsetMedianS = ppm.wallOffsetMedianS,
                     usbPpm = usbRate.ppm(), usbSpanS = usbRate.spanS,
                     messages = messages.toList(),
-                    voiceChannels = voiceChannels.sortedBy { it.freqHz },
                     lastDemod = last ?: it.lastDemod, decoded = decoded.toList(), decodeCount = framesTotal.toInt(),
                     trackedSats = IridiumPositionEngine.getTrackedSatellites(),
                 )
@@ -481,23 +341,15 @@ object IridiumEngine {
         }
 
         private fun hex(b: ByteArray) = b.joinToString(" ") { "%02x".format(it.toInt() and 0xFF) }
-        private fun printable(b: ByteArray) = buildString {
-            for (x in b) { val c = x.toInt() and 0xFF; append(if (c in 32..126) c.toChar() else '.') }
-        }
 
         private fun sbdItem(m: SbdMessage) = IridiumMessageItem("SBD", m.wallMs, m.ul,
-            "SBD ${if (m.ul) "UL" else "DL"} type ${m.typ}, ${m.data.size} bytes",
-            "hdr <${hex(m.prehdr)}>  ${hex(m.data)}  |  ${printable(m.data)}")
+            MessageText.sbdSummary(m), MessageText.sbdContent(m, hex(m.data)))
 
         private fun acarsItem(a: AcarsMessage) = IridiumMessageItem("ACARS", a.wallMs, a.ul,
-            "ACARS ${if (a.ul) "UL" else "DL"} label ${a.label.replace("\u007f", "?")}" +
-                (a.labelName?.let { " ($it)" } ?: "") + ", ${a.text.length} chars" + if (a.cont) ", continued" else "",
-            "REG ${a.reg}  mode ${a.mode}  ack ${a.ack}  block ${a.blockId}" +
-                (a.flight?.let { "  flight $it" } ?: "") + (a.seq?.let { "  seq $it" } ?: "") + "\n${a.text}")
+            MessageText.acarsSummary(a), MessageText.acarsContent(a))
 
         private fun pagerItem(p: PagerMessage) = IridiumMessageItem("Pager", p.wallMs, false,
-            "Pager message (${if (p.fmt == 5) "text" else "numeric"}), ${p.text.length} chars",
-            "RIC ${p.ric}  seq ${p.seq}\n${p.text}")
+            MessageText.pagerSummary(p), MessageText.pagerContent(p))
     }
 
     // ---- waterfall (display) ----------------------------------------------------------------

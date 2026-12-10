@@ -32,9 +32,6 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static")
             }
         }
-
-        // Iridium voice -> WAV (osmo-ir77 AMBE vocoder, AGPL-3.0, DVSI patents: see README_voice.md)
-        buildConfigField("boolean", "IRIDIUM_VOICE", "true")
     }
 
     // Clé de signature release : keystore.properties (hors Git) à la racine du projet Android
@@ -56,10 +53,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Iridium voice can be disabled for release with -PiridiumVoice=false.
-            val voice = (project.findProperty("iridiumVoice") as String?)?.toBoolean() ?: true
-            buildConfigField("boolean", "IRIDIUM_VOICE", voice.toString())
-            externalNativeBuild { cmake { arguments += "-DIRIDIUM_VOICE=${if (voice) "ON" else "OFF"}" } }
             // Sans keystore.properties, l'APK release est signé avec la clé de debug
             signingConfig = if (keystoreFile.exists()) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")

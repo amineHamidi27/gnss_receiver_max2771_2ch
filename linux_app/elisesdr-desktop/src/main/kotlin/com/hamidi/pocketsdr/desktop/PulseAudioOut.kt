@@ -11,14 +11,11 @@ import java.io.OutputStream
  * Linux audio output through `pacat`, 16-bit mono.
  * [open]: Inmarsat page, to the PulseAudio/PipeWire null sink "jaero" (created if missing); the
  * JAERO decoder reads its monitor, nothing is heard on the speakers.
- * [openSpeaker]: Iridium voice, to the default sink (speakers / headphones).
  */
 object PulseAudioOut {
     const val SINK = "jaero"
 
     fun open(rate: Int): AudioSink? = runCatching { ensureSink() }.getOrNull()?.let { pacat(rate, SINK) }
-
-    fun openSpeaker(rate: Int): AudioSink? = pacat(rate, null)
 
     private fun pacat(rate: Int, device: String?): AudioSink? = runCatching {
         val cmd = mutableListOf("pacat", "--playback", "--raw", "--rate=$rate",

@@ -17,11 +17,6 @@ interface AudioSink {
  */
 object AudioOut {
     var open: ((sampleRate: Int) -> AudioSink?)? = null
-    /** Audible output (speakers) when it differs from [open] (Linux: default sink, not "jaero"). */
-    var openSpeaker: ((sampleRate: Int) -> AudioSink?)? = null
-
-    /** Opens the audible output: [openSpeaker] if set, else [open]. */
-    fun speaker(sampleRate: Int): AudioSink? = (openSpeaker ?: open)?.invoke(sampleRate)
     /** Where the audio goes, shown on the Inmarsat page. */
     var target: String = ""
 }
